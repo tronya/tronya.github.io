@@ -41,4 +41,13 @@ export const PROJECTS = [
     tags: ['Mapbox GL JS', '3D terrain', 'OpenStreetMap', 'live data'],
     blurb: 'Bukovel pistes and lifts from OpenStreetMap on dark 3D satellite terrain: runs coloured by difficulty, chairs moving along the lifts, and glass panels with lift queues and skiers on the mountain. Queues and counts are simulated.',
   },
+  {
+    id: 'planner',
+    kind: 'project',
+    title: 'Day Planner',
+    url: '/planner/',
+    year: 2026,
+    tags: ['HTML', 'CSS', 'SVG', 'localStorage'],
+    blurb: 'A dark, mobile-first day planner: week strip, a day score ring, a timeline with a glowing energy curve, coloured events sized by duration, rest buffers between them and tasks you tick off. Add, edit and delete items; everything stays in your browser.',
+  },
 ];
