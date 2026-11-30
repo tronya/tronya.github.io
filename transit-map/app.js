@@ -1,11 +1,11 @@
 import { LINES, STOPS, VIEW } from './data.js';
 
 // Public client (pk.) token. Embedded tokens should be URL-restricted to tronya.github.io
-// in the Mapbox account. Until one is embedded, the page takes ?token=pk... once and
+// in the Mapbox account. Until one is embedded, the page takes #token=pk... once and
 // remembers it in this browser.
 const EMBEDDED_TOKEN = '';
 function readToken() {
-  const fromUrl = new URLSearchParams(location.search).get('token');
+  const fromUrl = new URLSearchParams(location.hash.slice(1)).get('token') || new URLSearchParams(location.search).get('token');
   try {
     if (fromUrl) localStorage.setItem('mapbox-token', fromUrl);
     return fromUrl || EMBEDDED_TOKEN || localStorage.getItem('mapbox-token') || '';
@@ -72,7 +72,7 @@ let hidden = new Set();
 let map;
 try {
   if (!window.mapboxgl) throw new Error('Mapbox GL JS did not load.');
-  if (!TOKEN) throw new Error('No Mapbox token. Open this page with ?token=pk.… once.');
+  if (!TOKEN) throw new Error('No Mapbox token. Open this page once with #token=pk.… at the end of the address.');
   mapboxgl.accessToken = TOKEN;
   if (!mapboxgl.supported || !mapboxgl.supported()) throw new Error('WebGL is not available in this browser.');
   map = new mapboxgl.Map({
