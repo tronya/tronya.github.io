@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Riviera Transit Ops</title>
+  <meta name="description" content="A transit operations dashboard demo on a 3D Mapbox map of the Montreux Riviera, fed by simulated live data.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap">
+  <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="map"></div>
+  <div class="vignette"></div>
+
+  <header class="glass brand">
+    <a class="back" href="/" title="All projects">←</a>
+    <div>
+      <div class="title">Riviera Transit <span>Ops</span></div>
+      <div class="sub"><span class="live-dot"></span>Live · <span data-clock>--:--</span> · Montreux</div>
+    </div>
+  </header>
+
+  <nav class="glass lines" aria-label="Lines" data-lines></nav>
+
+  <aside class="glass warn" data-warn>
+    <button class="warn-head" data-warn-toggle aria-expanded="true">
+      <span>Warning</span><span class="badge" data-warn-count>0</span><svg class="chev" viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg>
+    </button>
+    <div class="warn-body">
+      <div class="sec"><svg viewBox="0 0 16 16"><rect x="3.5" y="2.5" width="9" height="9" rx="2"/><path d="M3.5 8h9M6 14l-1-2.5M10 14l1-2.5"/></svg>Capacity Issues <em data-cap-sum></em></div>
+      <div data-cap></div>
+      <div class="sec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Schedule Deviations <em data-dev-sum></em></div>
+      <div data-dev></div>
+    </div>
+  </aside>
+
+  <section class="glass card perf">
+    <div class="card-head"><span>Avg. delay by line</span><span class="sub">last 15 min</span></div>
+    <div class="perf-grid" data-perf></div>
+  </section>
+
+  <section class="glass card volume">
+    <div class="card-head"><span>Live Passenger Volume</span><span class="sub">per hour</span></div>
+    <div class="big"><span data-vol-hi>0</span><span class="lo" data-vol-lo>,000</span><small>today</small></div>
+    <canvas data-chart></canvas>
+  </section>
+
+  <div class="glass ctrls">
+    <button data-act="3d" aria-pressed="true" title="Toggle 3D terrain">3D</button>
+    <button data-act="spin" aria-pressed="false" title="Orbit camera">⟳</button>
+    <button data-act="reset" title="Reset view">⌂</button>
+  </div>
+
+  <div class="fail" data-fail hidden></div>
+
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

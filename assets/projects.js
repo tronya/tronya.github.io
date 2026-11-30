@@ -32,4 +32,13 @@ export const PROJECTS = [
     tags: ['Three.js', 'WebGL', 'GPU physics', 'webcam'],
     blurb: 'About 150,000 GPU particles with their own physics: three planets with tunable attraction and repulsion that you can drag around, a webcam mode that paints your face with particles, and a clock screensaver where particles orbit the digits like satellites.',
   },
+  {
+    id: 'transit-map',
+    kind: 'project',
+    title: 'Riviera Transit Ops — Mapbox dashboard',
+    url: '/transit-map/',
+    year: 2026,
+    tags: ['Mapbox GL JS', '3D terrain', 'GeoJSON', 'live data'],
+    blurb: 'A dark transit operations dashboard over 3D satellite terrain of the Montreux Riviera: coloured bus, cog-railway and ferry lines, moving vehicles, and glass panels for capacity warnings, schedule deviations and live passenger volume. All data is simulated.',
+  },
 ];
