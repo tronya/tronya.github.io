@@ -1,4 +1,5 @@
 import { LINES, STOPS, VIEW } from './data.js';
+import { createResort } from './bukovel.js';
 
 // Mapbox token. It is not stored in the repo: the Pages workflow fills EMBEDDED_TOKEN from
 // the MAPBOX_TOKEN Actions secret at deploy time. Locally, the page takes #token=pk... once and
@@ -30,11 +31,12 @@ function segLen(a, b) {
   const kx = Math.cos((a[1] * Math.PI) / 180);
   return Math.hypot((b[0] - a[0]) * kx, b[1] - a[1]) * M_PER_DEG;
 }
-for (const l of LINES) {
-  l.cum = [0];
-  for (let i = 1; i < l.path.length; i++) l.cum.push(l.cum[i - 1] + segLen(l.path[i - 1], l.path[i]));
-  l.length = l.cum[l.cum.length - 1];
+function measure(path) {
+  const cum = [0];
+  for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + segLen(path[i - 1], path[i]));
+  return { path, cum, length: cum[cum.length - 1] };
 }
+for (const l of LINES) Object.assign(l, measure(l.path));
 function pointAt(l, d) {
   d = clamp(d, 0, l.length);
   let i = 1;
@@ -67,6 +69,9 @@ const firstSeen = {};
 const openItems = new Set(['cap:L14']);
 const dispatched = {}; // lineId -> time a reserve vehicle was sent
 let hidden = new Set();
+const params = new URLSearchParams(location.search + '&' + location.hash.slice(1));
+let scene = params.get('scene') === 'bukovel' ? 'bukovel' : 'riviera';
+let resort;
 
 /* ---------- map ---------- */
 let map;
@@ -153,6 +158,7 @@ function setupMap() {
     s.marker = new mapboxgl.Marker({ element: el }).setLngLat(s.at).addTo(map);
     el.addEventListener('click', (ev) => { ev.stopPropagation(); openStop(id); });
   }
+  if (scene !== 'riviera') setScene(scene, true);
   requestAnimationFrame(frame);
 }
 
@@ -173,7 +179,8 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   for (const v of vehicles) v.s += v.speed * dt * (v.delay > 6 ? 0.7 : 1);
-  map.getSource('vehicles')?.setData(vehicleGeo());
+  if (scene === 'riviera') map.getSource('vehicles')?.setData(vehicleGeo());
+  else resort.frame(dt, now);
   if (spin && !map.isMoving()) map.setBearing(map.getBearing() + dt * 4);
   requestAnimationFrame(frame);
 }
@@ -205,9 +212,10 @@ function vehiclePopup(v) {
 
 /* ---------- line legend ---------- */
 const linesEl = $('[data-lines]');
-linesEl.innerHTML = LINES.map((l) => `<button data-line="${l.id}" aria-pressed="true"><span class="sw ${l.dash ? (l.dash[0] < 1 ? 'dot' : 'dash') : ''}" style="border-color:${l.color}"></span><b>${l.id}</b><span class="l">${l.label}</span></button>`).join('');
+const renderLegend = () => linesEl.innerHTML = LINES.map((l) => `<button data-line="${l.id}" aria-pressed="true"><span class="sw ${l.dash ? (l.dash[0] < 1 ? 'dot' : 'dash') : ''}" style="border-color:${l.color}"></span><b>${l.id}</b><span class="l">${l.label}</span></button>`).join('');
+renderLegend();
 linesEl.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-line]');
+  const b = scene === 'riviera' && e.target.closest('button[data-line]');
   if (!b) return;
   const id = b.dataset.line;
   const on = hidden.has(id);
@@ -220,16 +228,17 @@ linesEl.addEventListener('click', (e) => {
 $('.ctrls').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || !map) return;
+  const view = scene === 'riviera' ? VIEW : resort.view;
   if (b.dataset.act === '3d') {
     const on = b.getAttribute('aria-pressed') !== 'true';
     b.setAttribute('aria-pressed', String(on));
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.45 } : null);
-    map.easeTo({ pitch: on ? VIEW.pitch : 0, duration: 900 });
+    map.easeTo({ pitch: on ? view.pitch : 0, duration: 900 });
   } else if (b.dataset.act === 'spin') {
     spin = !spin;
     b.setAttribute('aria-pressed', String(spin));
   } else {
-    map.flyTo({ ...VIEW, duration: 1600 });
+    map.flyTo({ ...view, duration: 1600 });
   }
 });
 
@@ -290,6 +299,7 @@ function renderWarnings() {
 }
 
 $('[data-warn]').addEventListener('click', (e) => {
+  if (scene !== 'riviera') return;
   const t = e.target;
   const item = t.closest('.item');
   if (t.closest('[data-dispatch]')) {
@@ -347,10 +357,12 @@ function renderVolume() {
   const cut = s.lastIndexOf(',');
   volHi.textContent = cut > 0 ? s.slice(0, cut) : s;
   volLo.textContent = cut > 0 ? s.slice(cut) : '';
-  drawChart();
+  drawChart(buckets);
 }
 const canvas = $('[data-chart]');
-function drawChart() {
+let lastBuckets = buckets;
+function drawChart(bk = lastBuckets) {
+  lastBuckets = bk;
   const dpr = devicePixelRatio || 1;
   const W = canvas.clientWidth, H = canvas.clientHeight;
   if (!W) return;
@@ -358,7 +370,7 @@ function drawChart() {
   const g = canvas.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
-  const shown = buckets.slice(W < 420 ? -3 : W < 560 ? -4 : 0);
+  const shown = bk.slice(W < 420 ? -3 : W < 560 ? -4 : 0);
   const all = shown.flatMap((b) => b.pts);
   let lo = Math.min(...all), hi = Math.max(...all);
   const pad = (hi - lo) * 0.15 + 1;
@@ -398,7 +410,7 @@ function drawChart() {
     if (!b.done) { g.fillStyle = '#e5352b'; g.beginPath(); g.arc(xe, y(b.pts[b.pts.length - 1]), 2.5, 0, 7); g.fill(); }
   });
 }
-addEventListener('resize', drawChart);
+addEventListener('resize', () => drawChart());
 
 /* ---------- clock + tick ---------- */
 const clockEl = $('[data-clock]');
@@ -432,9 +444,41 @@ function tick() {
     buckets.push({ h, base, pts: [base], lastWeek: base * rand(0.9, 1.1), done: false });
   }
   for (const [id, s] of Object.entries(STOPS)) s.el?.classList.toggle('crowded', stopState[id].waiting > CAP);
+  if (scene !== 'riviera') return resort.tick();
   renderWarnings();
   renderPerf();
   renderVolume();
 }
+
+/* ---------- scenes ---------- */
+const RIVIERA_TEXT = {
+  '[data-title]': 'Riviera Transit <span>Ops</span>', '[data-place]': 'Montreux', '[data-sec1]': 'Capacity Issues', '[data-sec2]': 'Schedule Deviations',
+  '[data-perf-title]': 'Avg. delay by line', '[data-vol-title]': 'Live Passenger Volume', '[data-vol-sub]': 'per hour', '[data-vol-unit]': 'today',
+};
+const RESORT_TEXT = { '[data-title]': 'Bukovel Lift <span>Ops</span>', '[data-place]': 'Bukovel' };
+resort = createResort({ map, $, rand, clamp, fmt, measure, pointAt, drawChart, mapboxgl: window.mapboxgl });
+
+function setScene(next, instant = false) {
+  scene = next;
+  for (const b of document.querySelectorAll('[data-scene]')) b.setAttribute('aria-selected', String(b.dataset.scene === next));
+  const riv = next === 'riviera';
+  for (const [sel, html] of Object.entries(riv ? RIVIERA_TEXT : RESORT_TEXT)) $(sel).innerHTML = html;
+  document.title = riv ? 'Riviera Transit Ops' : 'Bukovel Lift Ops';
+  try { history.replaceState(null, '', riv ? location.pathname : `${location.pathname}?scene=${next}`); } catch {}
+  if (map?.getLayer('veh')) {
+    for (const l of LINES) for (const p of ['route', 'glow']) map.setLayoutProperty(`${p}-${l.id}`, 'visibility', riv && !hidden.has(l.id) ? 'visible' : 'none');
+    for (const id of ['veh', 'veh-halo']) map.setLayoutProperty(id, 'visibility', riv ? 'visible' : 'none');
+    for (const s of Object.values(STOPS)) if (s.el) s.el.style.display = riv ? '' : 'none';
+    const v = riv ? VIEW : resort.view;
+    instant ? map.jumpTo(v) : map.flyTo({ ...v, duration: 2600, essential: true });
+  }
+  document.querySelectorAll('.mapboxgl-popup').forEach((p) => p.remove());
+  if (riv) { resort.leave(); renderLegend(); tick(); } else resort.enter();
+}
+$('[data-scenes]').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-scene]');
+  if (b && b.dataset.scene !== scene) setScene(b.dataset.scene);
+});
+if (scene !== 'riviera' && !map) setScene(scene, true);
 tick();
 setInterval(tick, 2000);
