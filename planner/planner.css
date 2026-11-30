@@ -94,7 +94,7 @@ button { cursor: pointer; }
 }
 .score-num { position: relative; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.sub-row { display: flex; align-items: center; gap: 6px; padding: 6px 4px 0 52px; }
+.sub-row { display: flex; align-items: center; gap: 6px; padding: 6px 4px 0 46px; }
 .month { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
 .chev {
   border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1;
@@ -292,3 +292,13 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- touch targets: at least ~44px hit areas without changing the look ---------- */
+.chev, .pill, .check, .task .hint { position: relative; }
+.chev::after, .pill::after, .check::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+}
+.task .hint::after { content: ""; position: absolute; inset: -12px -14px -12px 0; }
+.month { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sub-row { min-width: 0; }

@@ -371,7 +371,7 @@ function render() {
   const cols = layoutColumns(sorted);
   for (const it of sorted) {
     const { col, cols: n } = cols.get(it.id);
-    const top = y(it.start) + 2, h = Math.max(20, it.dur * ppm - 4);
+    const top = y(it.start) + 2, h = Math.max(it.kind === 'task' ? 26 : 20, it.dur * ppm - 4);
     const size = h < 34 ? 'compact' : h < 58 ? 'mid' : h < 76 && it.note ? 'short' : '';
     const pos = `top:${top}px;height:${h}px;left:calc(${(col / n) * 100}% + ${col ? 3 : 0}px);right:calc(${((n - col - 1) / n) * 100}% + ${col < n - 1 ? 3 : 0}px)`;
     const time = `${clock(it.start, false)} – ${clock(it.start + it.dur)}`;
