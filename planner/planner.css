@@ -51,7 +51,6 @@ button { cursor: pointer; }
   background: linear-gradient(180deg, rgba(28, 46, 36, .96), rgba(18, 22, 20, .94));
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(255,255,255,.04);
-  border-radius: 0 0 22px 22px;
   /* full page width while .app stays a 480px column: bleed out, keep the content centred */
   margin-inline: calc(50% - 50vw);
   padding-inline: max(12px, calc(50vw - 240px + 12px));
