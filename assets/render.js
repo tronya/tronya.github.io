@@ -10,7 +10,7 @@ function card(p) {
     <p>${esc(p.blurb)}</p>
     <div class="tags">${p.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
     <div class="actions">
-      <a href="${p.url}">${p.kind === 'game' ? 'Play →' : p.url.includes('github.com') ? 'View on GitHub →' : 'Open →'}</a>
+      <a class="main" href="${p.url}">${p.kind === 'game' ? 'Play →' : p.url.includes('github.com') ? 'View on GitHub →' : 'Open →'}</a>
       ${p.repo ? `<a href="${p.repo}">Code</a>` : ''}
     </div>
   </article>`;
