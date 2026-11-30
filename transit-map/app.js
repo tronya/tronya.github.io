@@ -1,7 +1,7 @@
 import { LINES, STOPS, VIEW } from './data.js';
 
-// Public client (pk.) token. Embedded tokens should be URL-restricted to tronya.github.io
-// in the Mapbox account. Until one is embedded, the page takes #token=pk... once and
+// Mapbox token. It is not stored in the repo: the Pages workflow fills EMBEDDED_TOKEN from
+// the MAPBOX_TOKEN Actions secret at deploy time. Locally, the page takes #token=pk... once and
 // remembers it in this browser.
 const EMBEDDED_TOKEN = '';
 function readToken() {

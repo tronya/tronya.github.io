@@ -1,0 +1,54 @@
+# Deploys the site to GitHub Pages and injects the Mapbox token from the
+# MAPBOX_TOKEN Actions secret, so the token never lives in the repository.
+# Needs: Settings -> Pages -> Source = "GitHub Actions".
+name: Deploy Pages
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inject Mapbox token
+        env:
+          MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
+        run: |
+          if [ -z "$MAPBOX_TOKEN" ]; then
+            echo "::warning::MAPBOX_TOKEN secret is not set; /transit-map/ will ask for #token=..."
+          else
+            python3 - <<'PY'
+          import os, pathlib
+          p = pathlib.Path('transit-map/app.js')
+          s = p.read_text()
+          old = "const EMBEDDED_TOKEN = '';"
+          assert old in s, 'EMBEDDED_TOKEN placeholder not found'
+          p.write_text(s.replace(old, "const EMBEDDED_TOKEN = '%s';" % os.environ['MAPBOX_TOKEN'].strip()))
+          PY
+          fi
+
+      - name: Remove repo-only files
+        run: rm -rf .git .github
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4
