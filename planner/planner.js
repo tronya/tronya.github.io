@@ -1,8 +1,12 @@
 // Day planner: week strip, day score, a timeline with an energy curve, events and tasks.
 // Everything is stored in this browser (localStorage); each day is seeded with sample
-// data the first time it is opened.
+// data the first time it is opened. A calendar (.ics) can be shown on top: served
+// locally as ./calendar.ics by serve.py, or imported from a file with the Calendar
+// button. Once a calendar is loaded, the sample items are hidden.
+import { readIcs } from './ics.js';
 
-const STORE_KEY = 'tronya.planner.v1';
+const STORE_KEY = 'tronya.planner.v2';
+const ICS_KEY = 'tronya.planner.ics';
 const DAY_START = 6 * 60;  // timeline starts at 6 AM unless something is earlier
 const DAY_END = 24 * 60;
 const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -97,7 +101,7 @@ const newId = () => `${Date.now().toString(36)}${(seq++).toString(36)}${Math.ran
 function seed(date) {
   const past = keyOf(date) < keyOf(new Date());
   return TEMPLATES[(date.getDay() + 6) % 7].map(([s, d, kind, title, color, note = '', done = false]) => ({
-    id: newId(), kind, title, color, note, start: toMin(s), dur: d, done: kind === 'task' && (done || past),
+    id: newId(), kind, title, color, note, start: toMin(s), dur: d, done: kind === 'task' && (done || past), sample: true,
   }));
 }
 
@@ -119,6 +123,53 @@ function itemsOf(date) {
   return state.days[k];
 }
 const isToday = (d) => keyOf(d) === keyOf(new Date());
+
+// ---------- calendar (.ics) ----------
+const cal = { text: '', source: '', byDay: new Map(), allDay: new Map(), from: 0, to: 0 };
+function buildCalendar(around) {
+  cal.byDay.clear(); cal.allDay.clear();
+  if (!cal.text) return;
+  const from = addDays(mondayOf(around), -63), to = addDays(mondayOf(around), 70);
+  cal.from = +from; cal.to = +to;
+  let occ = [];
+  try { occ = readIcs(cal.text, from, to); } catch (err) { console.warn('Calendar could not be read', err); }
+  const add = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
+  for (const o of occ) {
+    if (o.allDay) {
+      // all-day dates are calendar dates: walk them without time zones
+      for (let d = new Date(o.start); d < o.end; d = addDays(d, 1)) add(cal.allDay, keyOf(d), o.title);
+      continue;
+    }
+    // split anything that crosses midnight into one piece per day
+    for (let day = new Date(o.start.getFullYear(), o.start.getMonth(), o.start.getDate()); day < o.end; day = addDays(day, 1)) {
+      const s = Math.max(+o.start, +day), e = Math.min(+o.end, +addDays(day, 1));
+      const start = Math.round((s - +day) / 60000), len = Math.max(15, Math.round((e - s) / 60000));
+      add(cal.byDay, keyOf(day), {
+        id: `cal:${o.uid}:${+o.start}:${keyOf(day)}`, kind: 'cal', title: o.title, note: o.location,
+        start: Math.min(start, 24 * 60 - 15), dur: Math.min(len, 24 * 60 - start), color: 'cal',
+      });
+    }
+  }
+}
+function calFor(date) {
+  if (cal.text && (+date < cal.from || +date >= cal.to)) buildCalendar(date);
+  return cal.byDay.get(keyOf(date)) || [];
+}
+// Everything shown on a day: your own items (samples hidden once a calendar is in) + calendar events.
+function dayItems(date) {
+  const own = itemsOf(date);
+  return cal.text ? [...own.filter((i) => !i.sample), ...calFor(date)] : own;
+}
+function setCalendar(text, source) {
+  cal.text = text && /BEGIN:VCALENDAR/.test(text) ? text : '';
+  cal.source = cal.text ? source : '';
+  cal.from = cal.to = 0;
+  buildCalendar(selected);
+  const btn = $('.cal-btn');
+  btn.classList.toggle('on', !!cal.text);
+  btn.title = cal.text ? 'Calendar connected' : 'Show events from your calendar';
+  render();
+}
 
 // ---------- icons ----------
 const ICONS = {
@@ -188,7 +239,8 @@ function renderWeek() {
   for (let i = 0; i < 7; i++) {
     const d = addDays(weekStart, i), k = keyOf(d);
     const cls = ['day', k === keyOf(selected) && 'sel', k === today && 'today'].filter(Boolean).join(' ');
-    const n = state.days[k] ? Math.min(4, Math.ceil(state.days[k].length / 4)) : 0;
+    const count = (state.days[k] || []).filter((i) => !cal.text || !i.sample).length + (cal.byDay.get(k) || []).length;
+    const n = Math.min(4, Math.ceil(count / 4));
     html += `<button type="button" class="${cls}" data-date="${k}" aria-pressed="${k === keyOf(selected)}"
       aria-label="${d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}">
       <b>${DOW[i]}</b><span>${d.getDate()}</span><span class="pips">${'<i></i>'.repeat(n)}</span></button>`;
@@ -202,7 +254,7 @@ function renderWeek() {
   $('.today-btn').disabled = isToday(selected);
 }
 
-function renderScore(stats) {
+function renderScore(stats, allDay = []) {
   const C = 2 * Math.PI * 18;
   $('.ring-fg').style.strokeDashoffset = String(C * (1 - stats.score / 100));
   $('.score-num').textContent = stats.score;
@@ -210,7 +262,8 @@ function renderScore(stats) {
   $('.summary').innerHTML = `
     <span><strong>${stats.events}</strong> events · ${dur(stats.busy)}</span>
     <span>Tasks <strong>${stats.done}/${stats.tasks}</strong></span>
-    <span>Rest <strong>${dur(stats.rest)}</strong></span>`;
+    <span>Rest <strong>${dur(stats.rest)}</strong></span>
+    ${allDay.map((t) => `<span class="allday">${esc(t)}</span>`).join('')}`;
 }
 
 // Assigns side-by-side columns to overlapping items.
@@ -249,7 +302,7 @@ function smoothPath(pts) {
 }
 
 function render() {
-  const items = itemsOf(selected);
+  const items = dayItems(selected);
   const sorted = [...items].sort((a, b) => a.start - b.start || b.dur - a.dur);
   const H = HOUR(), ppm = H / 60;
   const from = Math.min(DAY_START, ...sorted.map((i) => Math.floor(i.start / 60) * 60));
@@ -260,7 +313,7 @@ function render() {
 
   renderWeek();
   const stats = dayStats(items);
-  renderScore(stats);
+  renderScore(stats, cal.allDay.get(keyOf(selected)) || []);
   $('.timeline').style.height = `${total + 12}px`;
 
   // energy curve
@@ -331,7 +384,8 @@ function render() {
       </div>`;
     } else {
       const ic = iconFor(it.title);
-      html += `<div class="item event c-${it.color} ${size}" style="${pos}" data-id="${it.id}" role="button" tabindex="0" aria-label="${esc(it.title)}, ${time}">
+      const ro = it.kind === 'cal';
+      html += `<div class="item event${ro ? ' cal' : ''} c-${it.color} ${size}" style="${pos}" data-id="${esc(it.id)}" ${ro ? '' : 'role="button" tabindex="0"'} aria-label="${esc(it.title)}, ${time}${ro ? ', from your calendar' : ''}">
         <div class="body"><div class="t">${esc(it.title)}</div>${note}<div class="time">${time}</div></div>
         ${ic && size !== 'compact' && n === 1 ? svgIcon(ic) : ''}
       </div>`;
@@ -343,7 +397,8 @@ function render() {
 }
 
 function scrollToFocus(smooth) {
-  const items = itemsOf(selected);
+  const items = dayItems(selected);
+  if (!items.length && !isToday(selected)) { scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' }); return; }
   const target = isToday(selected) ? nowMin() - 60 : Math.min(...items.map((i) => i.start), 9 * 60) - 30;
   const top = $('.timeline').getBoundingClientRect().top + scrollY + render.yOf(Math.max(target, 0)) - $('.bar').offsetHeight - 8;
   scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
@@ -377,6 +432,7 @@ lane.addEventListener('click', (e) => {
   const el = e.target.closest('.item');
   if (!el) return;
   const it = findItem(el.dataset.id);
+  if (!it) return; // calendar events are read-only
   if (e.target.closest('[data-act="toggle"]')) {
     it.done = !it.done; save(); render();
     return;
@@ -384,7 +440,8 @@ lane.addEventListener('click', (e) => {
   openSheet(it);
 });
 lane.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('item')) { e.preventDefault(); openSheet(findItem(e.target.dataset.id)); }
+  const it = e.target.classList.contains('item') && findItem(e.target.dataset.id);
+  if ((e.key === 'Enter' || e.key === ' ') && it) { e.preventDefault(); openSheet(it); }
 });
 
 // ---------- sheet ----------
@@ -416,7 +473,7 @@ function checkClash() {
   const p = sheet.querySelector('.clash');
   if (!f.start.value) { p.hidden = true; return; }
   const s = toMin(f.start.value), e = s + Number(f.dur.value);
-  const hit = itemsOf(selected).filter((i) => i !== editing && i.start < e && i.start + i.dur > s);
+  const hit = dayItems(selected).filter((i) => i !== editing && i.start < e && i.start + i.dur > s);
   p.hidden = !hit.length;
   p.textContent = hit.length ? `Overlaps with ${hit.map((i) => i.title).join(', ')}. It will sit side by side.` : '';
 }
@@ -424,7 +481,7 @@ function checkClash() {
 function openSheet(item) {
   editing = item || null;
   colorTouched = !!item;
-  const items = itemsOf(selected);
+  const items = dayItems(selected);
   const base = isToday(selected) ? Math.ceil((nowMin() + 1) / 15) * 15 : 9 * 60;
   sheet.querySelector('.sheet-title').textContent = item ? (item.kind === 'task' ? 'Edit task' : 'Edit event') : `New on ${selected.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
   f.kind.value = item?.kind || 'event';
@@ -463,7 +520,103 @@ sheet.addEventListener('submit', (e) => {
   save(); closeSheet(); render();
 });
 
+// ---------- calendar settings ----------
+// The calendar address lives only in this browser (localStorage). Google doesn't let a
+// web page download it directly (CORS), so the page asks the local server (serve.py)
+// to fetch it; the last good copy is kept so the calendar still shows elsewhere.
+const ICS_URL_KEY = 'tronya.planner.icsUrl';
+const store = {
+  get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  del: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+const calSheet = $('.cal-sheet'), calStatus = $('.cal-status');
+const isIcs = (t) => /BEGIN:VCALENDAR/.test(t);
+
+async function fetchIcs(url) {
+  const tries = [url, `calendar.ics?src=${encodeURIComponent(url)}`];
+  for (const u of tries) {
+    try {
+      const r = await fetch(u, { cache: 'no-store' });
+      const t = r.ok ? await r.text() : '';
+      if (isIcs(t)) return t;
+    } catch { /* CORS or no local server: try the next way */ }
+  }
+  return '';
+}
+
+function setStatus(msg, kind = '') { calStatus.textContent = msg; calStatus.dataset.kind = kind; }
+
+async function loadCalendar() {
+  const url = store.get(ICS_URL_KEY), cached = store.get(ICS_KEY);
+  if (url) {
+    const text = await fetchIcs(url);
+    if (text) {
+      store.set(ICS_KEY, text);
+      setCalendar(text, 'url');
+      setStatus(`Updated ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`, 'ok');
+      return true;
+    }
+    if (cached) { setCalendar(cached, 'url'); setStatus('Could not refresh: showing the last copy. Run planner/serve.py locally to update.', 'warn'); return true; }
+    setStatus('Could not download it. Google blocks this from a web page: open the planner through planner/serve.py, or import an .ics file.', 'warn');
+    setCalendar('', '');
+    return false;
+  }
+  if (cached) { setCalendar(cached, 'file'); setStatus('Showing an imported .ics file.', 'ok'); return true; }
+  // a calendar the local server was set up with (planner/.ics-url)
+  try {
+    const r = await fetch('calendar.ics', { cache: 'no-store' });
+    const t = r.ok ? await r.text() : '';
+    if (isIcs(t)) { setCalendar(t, 'server'); setStatus('Calendar from the local server.', 'ok'); return true; }
+  } catch { /* none */ }
+  setCalendar('', '');
+  return false;
+}
+
+function openCal() {
+  calSheet.elements.url.value = store.get(ICS_URL_KEY);
+  calSheet.querySelector('[data-act="remove"]').hidden = !cal.text;
+  scrim.hidden = false; calSheet.hidden = false;
+}
+function closeCal() { calSheet.hidden = true; scrim.hidden = true; }
+$('.cal-btn').addEventListener('click', openCal);
+scrim.addEventListener('click', closeCal);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !calSheet.hidden) closeCal(); });
+calSheet.querySelector('[data-act="close"]').addEventListener('click', closeCal);
+calSheet.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = calSheet.elements.url.value.trim().replace(/^webcal:/i, 'https:');
+  if (!/^https:\/\//i.test(url)) { setStatus('Paste the https address that ends in .ics.', 'warn'); return; }
+  store.set(ICS_URL_KEY, url);
+  setStatus('Loading…');
+  if (await loadCalendar()) { closeCal(); scrollToFocus(true); }
+});
+const fileIn = calSheet.querySelector('.cal-file');
+calSheet.querySelector('[data-act="file"]').addEventListener('click', () => fileIn.click());
+fileIn.addEventListener('change', async () => {
+  const file = fileIn.files[0];
+  fileIn.value = '';
+  if (!file) return;
+  const text = await file.text();
+  if (!isIcs(text)) { setStatus('That file is not a calendar (.ics).', 'warn'); return; }
+  store.del(ICS_URL_KEY);
+  if (!store.set(ICS_KEY, text)) setStatus('Too big to remember: it will show until you reload.', 'warn');
+  else setStatus('Showing an imported .ics file.', 'ok');
+  setCalendar(text, 'file');
+  closeCal();
+});
+calSheet.querySelector('[data-act="remove"]').addEventListener('click', async () => {
+  store.del(ICS_URL_KEY); store.del(ICS_KEY);
+  calSheet.elements.url.value = '';
+  await loadCalendar();
+  setStatus('Calendar removed from this browser.');
+  calSheet.querySelector('[data-act="remove"]').hidden = !cal.text;
+});
+
 // ---------- boot ----------
 render();
 requestAnimationFrame(() => scrollToFocus(false));
+loadCalendar().then((ok) => { if (ok) requestAnimationFrame(() => scrollToFocus(false)); });
+// refresh a linked calendar every 5 minutes
+setInterval(() => { if (cal.source !== 'file' && cal.text && sheet.hidden && calSheet.hidden) loadCalendar(); }, 5 * 60_000);
 setInterval(() => { if (isToday(selected) && sheet.hidden) render(); }, 60_000);

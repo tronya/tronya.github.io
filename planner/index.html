@@ -36,7 +36,8 @@
         <button class="chev" type="button" data-week="-1" aria-label="Previous week">‹</button>
         <span class="month"></span>
         <button class="chev" type="button" data-week="1" aria-label="Next week">›</button>
-        <button class="today-btn" type="button">Today</button>
+        <button class="cal-btn pill" type="button" title="Show events from your calendar">Calendar</button>
+        <button class="today-btn pill" type="button">Today</button>
       </div>
       <div class="grabber" aria-hidden="true"></div>
     </header>
@@ -82,6 +83,21 @@
       <button type="button" class="btn ghost" data-act="cancel">Cancel</button>
       <button type="submit" class="btn primary">Save</button>
     </div>
+  </form>
+
+  <form class="sheet cal-sheet" hidden autocomplete="off">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <h2 class="sheet-title">Your calendar</h2>
+    <p class="hint-text">Paste your calendar's secret iCal address (Google Calendar → Settings → your calendar → <i>Secret address in iCal format</i>). It is kept only in this browser. Its events show read-only on the timeline, and the sample items are hidden.</p>
+    <label class="field"><span>iCal address</span><input name="url" type="url" inputmode="url" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
+    <p class="cal-status" aria-live="polite"></p>
+    <input class="cal-file" type="file" accept=".ics,text/calendar" hidden>
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost danger" data-act="remove" hidden>Remove</button>
+      <button type="button" class="btn ghost" data-act="file">Import .ics file</button>
+      <button type="submit" class="btn primary">Connect</button>
+    </div>
+    <div class="sheet-actions"><button type="button" class="btn ghost" data-act="close" style="margin-left:auto">Close</button></div>
   </form>
 
   <script type="module" src="planner.js"></script>
