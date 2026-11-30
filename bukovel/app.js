@@ -103,7 +103,9 @@ function showFail(msg) {
   el.textContent = `Map unavailable: ${msg} The panels below still run on simulated data.`;
 }
 
-async function setupMap() {
+let styleReady = false;
+function setupMap() {
+  styleReady = true;
   map.setTerrain({ source: 'dem', exaggeration: 1.45 });
   map.setFog({ range: [1, 9], color: '#1a1c1f', 'high-color': '#24272c', 'horizon-blend': 0.12, 'space-color': '#0d0e0f', 'star-intensity': 0 });
   if (!data) return; // the data load below adds the layers once it arrives
@@ -378,7 +380,7 @@ function tick() {
 
 load().then(() => {
   renderLegend();
-  if (map?.isStyleLoaded()) { addLayers(); applyFilter(); }
+  if (styleReady) { addLayers(); applyFilter(); }
   tick();
   setInterval(tick, 2000);
   requestAnimationFrame(frame);
