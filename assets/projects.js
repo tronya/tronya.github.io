@@ -33,12 +33,12 @@ export const PROJECTS = [
     blurb: 'About 150,000 GPU particles with their own physics: three planets with tunable attraction and repulsion that you can drag around, a webcam mode that paints your face with particles, and a clock screensaver where particles orbit the digits like satellites.',
   },
   {
-    id: 'transit-map',
+    id: 'bukovel',
     kind: 'project',
-    title: 'Riviera Transit Ops — Mapbox dashboard',
-    url: '/transit-map/',
+    title: 'Bukovel — 3D ski map',
+    url: '/bukovel/',
     year: 2026,
-    tags: ['Mapbox GL JS', '3D terrain', 'GeoJSON', 'live data'],
-    blurb: 'A dark transit operations dashboard over 3D satellite terrain of the Montreux Riviera: coloured bus, cog-railway and ferry lines, moving vehicles, and glass panels for capacity warnings, schedule deviations and live passenger volume. All data is simulated.',
+    tags: ['Mapbox GL JS', '3D terrain', 'OpenStreetMap', 'live data'],
+    blurb: 'Bukovel pistes and lifts from OpenStreetMap on dark 3D satellite terrain: runs coloured by difficulty, chairs moving along the lifts, and glass panels with lift queues and skiers on the mountain. Queues and counts are simulated.',
   },
 ];

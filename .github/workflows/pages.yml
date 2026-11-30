@@ -31,11 +31,11 @@ jobs:
           MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
         run: |
           if [ -z "$MAPBOX_TOKEN" ]; then
-            echo "::warning::MAPBOX_TOKEN secret is not set; /transit-map/ will ask for #token=..."
+            echo "::warning::MAPBOX_TOKEN secret is not set; /bukovel/ will ask for #token=..."
           else
             python3 - <<'PY'
           import os, pathlib
-          p = pathlib.Path('transit-map/app.js')
+          p = pathlib.Path('bukovel/app.js')
           s = p.read_text()
           old = "const EMBEDDED_TOKEN = '';"
           assert old in s, 'EMBEDDED_TOKEN placeholder not found'
