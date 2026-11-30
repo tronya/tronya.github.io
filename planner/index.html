@@ -10,37 +10,39 @@
 </head>
 <body>
   <div class="glow" aria-hidden="true"></div>
+  <header class="bar">
+    <div class="bar-in">
+    <div class="bar-row">
+      <a class="round-btn" href="/" aria-label="Back to tronya">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 8h14M5 12h14M5 16h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+      </a>
+      <nav class="week" aria-label="Week"></nav>
+      <button class="score" type="button" aria-label="Day score">
+        <svg viewBox="0 0 44 44" width="44" height="44">
+          <defs>
+            <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#5ee08a"/>
+              <stop offset="0.75" stop-color="#b7e25c"/>
+              <stop offset="1" stop-color="#ff7a59"/>
+            </linearGradient>
+          </defs>
+          <circle cx="22" cy="22" r="18" class="ring-bg"/>
+          <circle cx="22" cy="22" r="18" class="ring-fg" stroke="url(#ringGrad)"/>
+        </svg>
+        <span class="score-num">0</span>
+      </button>
+    </div>
+    <div class="sub-row">
+      <button class="chev" type="button" data-week="-1" aria-label="Previous week">‹</button>
+      <span class="month"></span>
+      <button class="chev" type="button" data-week="1" aria-label="Next week">›</button>
+      <button class="cal-btn pill" type="button" title="Show events from your calendar">Calendar</button>
+      <button class="today-btn pill" type="button">Today</button>
+    </div>
+    <div class="grabber" aria-hidden="true"></div>
+    </div>
+  </header>
   <main class="app">
-    <header class="bar">
-      <div class="bar-row">
-        <a class="round-btn" href="/" aria-label="Back to tronya">
-          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 8h14M5 12h14M5 16h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
-        </a>
-        <nav class="week" aria-label="Week"></nav>
-        <button class="score" type="button" aria-label="Day score">
-          <svg viewBox="0 0 44 44" width="44" height="44">
-            <defs>
-              <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#5ee08a"/>
-                <stop offset="0.75" stop-color="#b7e25c"/>
-                <stop offset="1" stop-color="#ff7a59"/>
-              </linearGradient>
-            </defs>
-            <circle cx="22" cy="22" r="18" class="ring-bg"/>
-            <circle cx="22" cy="22" r="18" class="ring-fg" stroke="url(#ringGrad)"/>
-          </svg>
-          <span class="score-num">0</span>
-        </button>
-      </div>
-      <div class="sub-row">
-        <button class="chev" type="button" data-week="-1" aria-label="Previous week">‹</button>
-        <span class="month"></span>
-        <button class="chev" type="button" data-week="1" aria-label="Next week">›</button>
-        <button class="cal-btn pill" type="button" title="Show events from your calendar">Calendar</button>
-        <button class="today-btn pill" type="button">Today</button>
-      </div>
-      <div class="grabber" aria-hidden="true"></div>
-    </header>
 
     <section class="summary" aria-live="polite"></section>
 
