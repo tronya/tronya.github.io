@@ -52,6 +52,9 @@ button { cursor: pointer; }
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(255,255,255,.04);
   border-radius: 0 0 22px 22px;
+  /* full page width while .app stays a 480px column: bleed out, keep the content centred */
+  margin-inline: calc(50% - 50vw);
+  padding-inline: max(12px, calc(50vw - 240px + 12px));
 }
 .bar-row { display: flex; align-items: center; gap: 8px; }
 .round-btn {
@@ -286,7 +289,8 @@ button { cursor: pointer; }
 .btn[hidden] { display: none; }
 
 @media (min-width: 560px) {
-  .app { margin-top: 24px; margin-bottom: 24px; border-radius: 28px; overflow: clip; min-height: calc(100vh - 48px); }
+  /* no top gap or clipping, so the header can run the full page width */
+  .app { margin-bottom: 24px; border-radius: 0 0 28px 28px; min-height: calc(100vh - 24px); }
   .bar { top: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
