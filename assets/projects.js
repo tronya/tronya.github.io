@@ -32,4 +32,13 @@ export const PROJECTS = [
     tags: ['Three.js', 'WebGL', 'GPU physics', 'webcam'],
     blurb: 'About 150,000 GPU particles with their own physics: three planets with tunable attraction and repulsion that you can drag around, a webcam mode that paints your face with particles, and a clock screensaver where particles orbit the digits like satellites.',
   },
+  {
+    id: 'planner',
+    kind: 'project',
+    title: 'Day Planner',
+    url: '/planner/',
+    year: 2026,
+    tags: ['HTML', 'CSS', 'SVG', 'localStorage'],
+    blurb: 'A dark, mobile-first day planner: week strip, a day score ring, a timeline with a glowing energy curve, coloured events sized by duration, rest buffers between them and tasks you tick off. Add, edit and delete items; everything stays in your browser.',
+  },
 ];

@@ -1,6 +1,6 @@
 # tronya.github.io
 
-Landing: projects (`/`) and the games catalogue (`/games/`). The list lives in `assets/projects.js`.
+Landing: projects (`/`), the games catalogue (`/games/`) and the day planner (`/planner/`). The list lives in `assets/projects.js`.
 
 Games live in their own repositories with GitHub Pages enabled and are served at
 `tronya.github.io/<repo-name>/` (e.g. `mars-rover` → `/mars-rover/`).
