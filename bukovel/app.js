@@ -173,7 +173,7 @@ function autoView(d) {
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const lng = (Math.min(...xs) + Math.max(...xs)) / 2, lat = (Math.min(...ys) + Math.max(...ys)) / 2;
   const span = Math.max((Math.max(...xs) - Math.min(...xs)) * Math.cos((lat * Math.PI) / 180), Math.max(...ys) - Math.min(...ys), 0.004);
-  const zoom = clamp(Math.log2(360 / span) - 1.6, 11, 15.5);
+  const zoom = clamp(Math.log2(360 / span) - 0.4, 11, 15.5);
   const longest = [...lifts].sort((a, b) => b.geo.length - a.geo.length)[0];
   let bearing = 0;
   if (longest) {
