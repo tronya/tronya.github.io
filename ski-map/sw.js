@@ -1,8 +1,8 @@
 // Ski Map service worker: keeps the app shell and resort data so the app opens offline
 // (the satellite map itself needs a connection). Network first, cache as fallback.
-const CACHE = 'ski-map-v1';
+const CACHE = 'ski-map-v2';
 const SHELL = [
-  './', './index.html', './app.js', './route.js', './style.css', './manifest.webmanifest',
+  './', './index.html', './app.js', './route.js', './lifts3d.js', './style.css', './manifest.webmanifest',
   './pistes.geojson', './resorts/drahobrat.geojson', './resorts/goro.geojson',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
