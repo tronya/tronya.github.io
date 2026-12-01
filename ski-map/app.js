@@ -5,6 +5,8 @@
 const config = await import('../config.js').then((m) => m.default || {}, () => ({}));
 const TOKEN = config.MAPBOX_TOKEN || '';
 
+import { buildGraph, findRoute, nearestNode } from './route.js';
+
 const $ = (s) => document.querySelector(s);
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -12,9 +14,14 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // One map, several resorts. Data: OpenStreetMap via scripts/osm_pistes.py. `view` is optional:
 // without it the camera frames the resort's runs and looks up its longest lift.
 const RESORTS = [
-  { id: 'bukovel', name: 'Bukovel', file: './pistes.geojson', view: { center: [24.396, 48.361], zoom: 13.2, pitch: 60, bearing: 160 } },
-  { id: 'drahobrat', name: 'Drahobrat', file: './resorts/drahobrat.geojson' },
-  { id: 'goro', name: 'GORO', file: './resorts/goro.geojson', note: 'GORO Mountain Resort is under construction. The map shows what OpenStreetMap has today.' },
+  { id: 'bukovel', name: 'Bukovel', file: './pistes.geojson', view: { center: [24.396, 48.361], zoom: 13.2, pitch: 60, bearing: 160 },
+    links: [['Ski passes & prices', 'https://bukovel.com/en/skipass'], ['Live webcams', 'https://bukovel.com/en/cams'], ['Official website', 'https://bukovel.com/en']] },
+  { id: 'drahobrat', name: 'Drahobrat', file: './resorts/drahobrat.geojson',
+    about: 'Lifts here belong to several hotels and operators, so there is no single official site or ski pass.',
+    links: [['Snow forecast', 'https://www.snow-forecast.com/resorts/Drahobrat']] },
+  { id: 'goro', name: 'GORO', file: './resorts/goro.geojson', note: 'GORO Mountain Resort is under construction. The map shows what OpenStreetMap has today.',
+    about: 'Being built on the old Zakhar Berkut slopes near Slavske. No ski passes on sale yet.',
+    links: [['Official website', 'https://www.gororesort.com/en.html'], ['About the project', 'https://okko-group.com.ua/en/companies/goro-mountain-resort']] },
 ];
 const pickResort = (id) => RESORTS.find((r) => r.id === id) || RESORTS[0];
 let resort = pickResort(new URLSearchParams(location.search).get('resort'));
@@ -197,7 +204,7 @@ function addLayers() {
   map.addLayer({ id: 'bk-area', type: 'line', source: 'bk', filter: ['==', ['get', 'kind'], 'area'], paint: { 'line-color': '#ecebe7', 'line-opacity': 0.35, 'line-width': 1.2, 'line-dasharray': [2, 2] } });
   const pistes = ['==', ['get', 'kind'], 'piste'];
   const liftsF = ['==', ['get', 'kind'], 'lift'];
-  map.addLayer({ id: 'bk-piste-lit', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'lit'], true]], layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' }, paint: { 'line-color': '#ffd27a', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 14, 16, 30], 'line-blur': 12, 'line-opacity': 0.55 } });
+  map.addLayer({ id: 'bk-piste-lit', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'lit'], true]], layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' }, paint: { 'line-color': '#ffb02e', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 12, 16, 26], 'line-blur': 9, 'line-opacity': 0.85 } });
   map.addLayer({ id: 'bk-piste-glow', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 12, 'line-blur': 8, 'line-opacity': 0.22 } });
   map.addLayer({ id: 'bk-piste-case', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'diff'], 'advanced']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 8] } });
   map.addLayer({ id: 'bk-piste', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2, 16, 5], 'line-opacity': ['case', ['get', 'open'], 0.95, 0.35] } });
@@ -210,28 +217,55 @@ function addLayers() {
   map.addSource('bk-cabins', { type: 'geojson', data: cabinGeo() });
   map.addLayer({ id: 'bk-cabin', type: 'circle', source: 'bk-cabins', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 16, 4], 'circle-color': ['case', ['get', 'hold'], '#e5352b', '#ffffff'], 'circle-pitch-alignment': 'map' } });
 
-  map.on('click', 'bk-piste-hit', (e) => {
-    const p = e.features[0].properties;
-    const len = Math.round(measure(e.features[0].geometry.coordinates).length);
+  // One tap handler: of the runs and lifts near the tap, open the one whose line is closest.
+  map.on('click', (e) => {
+    if (routeOn) return;
+    const { x, y } = e.point, r = 14;
+    const hits = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['bk-piste-hit', 'bk-lift-hit'] });
+    let best = null, bd = Infinity;
+    for (const f of hits) {
+      const d = pxDist(e.point, f.geometry.coordinates);
+      if (d < bd) { bd = d; best = f; }
+    }
+    if (!best) return;
+    const p = best.properties, coords = best.geometry.coordinates;
+    if (p.kind === 'lift') {
+      const l = lifts.find((x) => String(x.key) === String(p.key));
+      if (l) popup(e.lngLat, liftPopup(l) + profileHTML(profile(l.geo.path), LIFT_COLOR));
+      return;
+    }
+    const len = Math.round(measure(coords).length);
     popup(e.lngLat, `<h4>${p.name || (p.ref ? `Piste ${p.ref}` : 'Piste')}</h4>
-      <div class="lns"><i style="background:${p.color}">${DIFF[p.diff].label}</i></div>
+      <div class="lns"><i style="background:${p.color}">${DIFF[p.diff].label}</i>${p.lit === true || p.lit === 'true' ? '<i style="background:#ffc14d">lit at night</i>' : ''}</div>
       <div class="row">Status <b class="${p.open === 'false' || p.open === false ? 'bad' : ''}">${p.open === false || p.open === 'false' ? 'closed' : 'open'}</b></div>
       ${p.grooming ? `<div class="row">Grooming <b>${p.grooming}</b></div>` : ''}
       <div class="row">Segment length <b>${len} m</b></div>
-      ${profileHTML(profile(e.features[0].geometry.coordinates), p.diff === 'advanced' ? '#f2f2ee' : p.color)}`);
-  });
-  map.on('click', 'bk-lift-hit', (e) => {
-    const l = lifts.find((x) => String(x.key) === String(e.features[0].properties.key));
-    if (l) popup(e.lngLat, liftPopup(l) + profileHTML(profile(l.geo.path), LIFT_COLOR));
+      ${profileHTML(profile(coords), p.diff === 'advanced' ? '#f2f2ee' : p.color)}`);
   });
   for (const id of ['bk-piste-hit', 'bk-lift-hit']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
     map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
   }
+  map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'route-case', type: 'line', source: 'route', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#05202b', 'line-width': 9, 'line-opacity': 0.8 } });
+  map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#46d3ff', 'line-width': 4.5 } });
+  map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7, 'circle-color': ['match', ['get', 'end'], 'from', '#46d3ff', '#ffffff'], 'circle-stroke-color': '#05202b', 'circle-stroke-width': 2.5, 'circle-pitch-alignment': 'map' } });
+  map.on('click', routeClick);
   ready = true;
   applyLight();
 }
 
+// Distance in screen pixels from a point to a line given in lng/lat.
+function pxDist(pt, coords) {
+  let best = Infinity;
+  const ps = coords.map((c) => map.project(c));
+  for (let i = 1; i < ps.length; i++) {
+    const a = ps[i - 1], b = ps[i], dx = b.x - a.x, dy = b.y - a.y;
+    const t = clamp(((pt.x - a.x) * dx + (pt.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    best = Math.min(best, Math.hypot(a.x + dx * t - pt.x, a.y + dy * t - pt.y));
+  }
+  return best;
+}
 const popup = (at, html) => new mapboxgl.Popup({ offset: 10 }).setLngLat(at).setHTML(`<div class="pop">${html}</div>`).addTo(map);
 function liftPopup(l) {
   return `<h4>${liftName(l)}</h4><div class="lns"><i style="background:${LIFT_COLOR}">${l.type.replace('_', ' ')}</i></div>
@@ -332,6 +366,7 @@ async function refreshWeather() {
     weather = w;
   } catch { weather = null; }
   renderWeather();
+  renderInfo();
   applySnow();
 }
 
@@ -466,6 +501,97 @@ function setLightMode(m) {
 }
 setInterval(() => lightMode === 'auto' && applyLight(), 60e3);
 
+/* ---------- resort card ---------- */
+const infoEl = $('[data-info]');
+function renderInfo() {
+  if (infoEl.hidden) return;
+  let km = 0, runs = 0, lit = 0;
+  for (const f of data?.features || []) {
+    const p = f.properties;
+    if (p.kind !== 'piste' || f.geometry.type !== 'LineString') continue;
+    runs++; km += measure(f.geometry.coordinates).length / 1000;
+    if (p.lit === true || p.lit === 'true') lit++;
+  }
+  const w = weather;
+  infoEl.innerHTML = `<div class="route-head"><span>${resort.name}</span><button data-info-close title="Close">✕</button></div>
+    ${resort.about ? `<p class="about">${resort.about}</p>` : ''}
+    <div class="row">Runs in OpenStreetMap <b>${km.toFixed(1)} km</b></div>
+    <div class="row">Lifts <b>${lifts.length}</b></div>
+    <div class="row">Night skiing <b>${lit ? `${lit} lit segments` : 'none marked'}</b></div>
+    ${w ? `<div class="row">Now <b>${WX_ICON(w.code)} ${Math.round(w.temp)}° · wind ${w.wind.toFixed(0)} m/s</b></div>
+    <div class="row">Snow base <b>${w.snowDepth ? `${Math.round(w.snowDepth * 100)} cm` : '—'}${w.fresh >= 0.5 ? ` · +${Math.round(w.fresh)} cm new` : ''}</b></div>` : ''}
+    <div class="links">${(resort.links || []).map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t} ↗</a>`).join('')}</div>
+    <p class="dim">Lift queues and wind holds in the lift popups are simulated.</p>`;
+}
+$('[data-act-info]').addEventListener('click', () => { infoEl.hidden = !infoEl.hidden; renderInfo(); });
+infoEl.addEventListener('click', (e) => { if (e.target.closest('[data-info-close]')) infoEl.hidden = true; });
+
+/* ---------- my route ---------- */
+// Tap a start and a finish; the route uses runs up to the chosen difficulty and the lifts.
+let graph = null, routeOn = false, rFrom = -1, rTo = -1, rDiff = 'intermediate';
+try { rDiff = localStorage.getItem('ski-map:route-diff') || rDiff; } catch {}
+const routeEl = $('[data-route]');
+const mins = (s) => `${Math.max(1, Math.round(s / 60))} min`;
+const meters = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+function routeUI(status, html = '') {
+  routeEl.querySelector('[data-route-status]').innerHTML = status;
+  routeEl.querySelector('[data-route-steps]').innerHTML = html;
+  routeEl.querySelectorAll('[data-diff-max]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.diffMax === rDiff)));
+}
+function openRoute() {
+  routeOn = true;
+  routeEl.hidden = false;
+  $('[data-act="route"]').setAttribute('aria-pressed', 'true');
+  rFrom = rTo = -1;
+  drawRoute(null);
+  routeUI('Tap where you start.');
+}
+function closeRoute() {
+  routeOn = false;
+  routeEl.hidden = true;
+  $('[data-act="route"]')?.setAttribute('aria-pressed', 'false');
+  rFrom = rTo = -1;
+  drawRoute(null);
+}
+function drawRoute(r) {
+  const src = map?.getSource('route');
+  if (!src) return;
+  const pts = [[rFrom, 'from'], [rTo, 'to']].filter(([n]) => n >= 0).map(([n, end]) => ({ type: 'Feature', properties: { end }, geometry: { type: 'Point', coordinates: graph.nodes[n] } }));
+  const line = r ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.coords } }] : [];
+  src.setData({ type: 'FeatureCollection', features: [...line, ...pts] });
+}
+function routeClick(e) {
+  if (!routeOn || !data) return;
+  graph ??= buildGraph(data);
+  const n = nearestNode(graph, [e.lngLat.lng, e.lngLat.lat]);
+  if (n < 0) { toast('Tap closer to a run or a lift.'); return; }
+  if (rFrom < 0 || rTo >= 0) { rFrom = n; rTo = -1; drawRoute(null); routeUI('Now tap where you want to get to.'); return; }
+  rTo = n;
+  planRoute();
+}
+function planRoute() {
+  if (rFrom < 0 || rTo < 0) { routeUI(rFrom < 0 ? 'Tap where you start.' : 'Now tap where you want to get to.'); return; }
+  const r = findRoute(graph, rFrom, rTo, rDiff);
+  drawRoute(r);
+  if (!r) { routeUI(`No connected way there on ${DIFF[rDiff].label.toLowerCase()} runs or easier. Try a harder level or another point. OpenStreetMap may be missing a link.`); return; }
+  const lifts = r.steps.filter((s) => s.kind === 'lift').length;
+  const rows = r.steps.map((s) => {
+    const it = s.item;
+    if (s.kind === 'walk') return `<li><span class="ic">🚶</span><span class="nm">Walk</span><span class="mt">${meters(s.len)}</span></li>`;
+    if (s.kind === 'lift') return `<li><span class="ic sw dash" style="border-color:${LIFT_COLOR}"></span><span class="nm">${it.name || 'Lift'}</span><span class="mt">${mins(s.time)}</span></li>`;
+    const d = DIFF[it.diff] ? it.diff : 'other';
+    return `<li><span class="ic sw" style="border-color:${DIFF[d === 'expert' ? 'advanced' : d].color}"></span><span class="nm">${it.name || `${DIFF[d].label} run`}</span><span class="mt">${meters(s.len)}</span></li>`;
+  }).join('');
+  routeUI(`<b>${mins(r.time)}</b> · ${meters(r.len)} · ${lifts} ${lifts === 1 ? 'lift' : 'lifts'} <span class="dim">(incl. ~3 min queue per lift)</span>`, `<ol>${rows}</ol>`);
+}
+routeEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.diffMax) { rDiff = b.dataset.diffMax; try { localStorage.setItem('ski-map:route-diff', rDiff); } catch {} planRoute(); }
+  else if (b.dataset.routeAct === 'close') closeRoute();
+  else if (b.dataset.routeAct === 'clear') openRoute();
+});
+
 /* ---------- controls ---------- */
 let spin = false;
 $('.ctrls').addEventListener('click', (e) => {
@@ -478,6 +604,8 @@ $('.ctrls').addEventListener('click', (e) => {
     map.easeTo({ pitch: on ? VIEW.pitch : 0, duration: 900 });
   } else if (b.dataset.act === 'snow') {
     setSnowMode(SNOW_MODES[(SNOW_MODES.indexOf(snowMode) + 1) % SNOW_MODES.length]);
+  } else if (b.dataset.act === 'route') {
+    routeOn ? closeRoute() : openRoute();
   } else if (b.dataset.act === 'light') {
     setLightMode(LIGHT_MODES[(LIGHT_MODES.indexOf(lightMode) + 1) % LIGHT_MODES.length]);
   } else if (b.dataset.act === 'locate') {
@@ -526,6 +654,8 @@ resortsEl.addEventListener('click', (e) => {
   if (b && b.dataset.resort !== resort.id) switchResort(b.dataset.resort);
 });
 async function switchResort(id) {
+  closeRoute();
+  graph = null;
   resort = pickResort(id);
   VIEW = resort.view || VIEW;
   renderResorts();
@@ -536,6 +666,7 @@ async function switchResort(id) {
   try { await mine; } catch (err) { if (loading === mine) showLoadError(err); return; }
   if (loading !== mine) return; // a newer switch won
   renderLegend();
+  renderInfo();
   if (ready) {
     map.getSource('bk').setData(data);
     map.getSource('bk-cabins').setData(cabinGeo());

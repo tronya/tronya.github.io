@@ -63,13 +63,48 @@ button { font: inherit; color: inherit; }
 .ctrls button:hover { background: var(--glass-hi); color: var(--fg); }
 .ctrls button[aria-pressed="true"] { color: var(--fg); background: var(--glass-hi); }
 
-/* Snow button: a small "A" while it follows the weather */
-.ctrls button[data-act="snow"] { position: relative; }
+/* Snow and light buttons: a small "A" while they follow the real weather / sun */
+.ctrls button { position: relative; }
 .ctrls button[data-mode="auto"]::after { content: "A"; position: absolute; right: 5px; bottom: 4px; font-size: 8px; font-weight: 600; color: var(--muted); }
 /* Mapbox's own geolocate button stays hidden; ours in .ctrls drives it */
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl-geolocate { display: none; }
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl-group { display: none; }
 .pop .prof { display: block; width: 100%; height: 54px; margin: 8px 0 4px; }
+
+/* Resort card */
+.info-btn { width: 30px; height: 30px; flex: none; margin-left: auto; border: 1px solid var(--edge); background: var(--glass-hi); color: var(--muted); border-radius: 50%; cursor: pointer; font: italic 600 13px Georgia, serif; }
+.info-btn:hover { color: var(--fg); }
+.info { top: 88px; left: 16px; width: 300px; padding: 12px 14px; z-index: 3; display: flex; flex-direction: column; gap: 3px; }
+.info[hidden] { display: none; }
+.info .about { margin: 4px 0 6px; color: var(--muted); font-size: 12px; }
+.info .row { display: flex; justify-content: space-between; gap: 14px; color: var(--muted); font-size: 12.5px; }
+.info .row b { color: var(--fg); font-weight: 400; text-align: right; }
+.info .links { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.info .links a { color: var(--fg); text-decoration: none; background: var(--glass-hi); border: 1px solid var(--edge); padding: 6px 10px; border-radius: 10px; font-size: 12px; }
+.info .links a:hover { background: rgba(255,255,255,.12); }
+.info .dim { margin: 4px 0 0; color: var(--dim); font-size: 11px; }
+
+/* My route */
+.route { left: 16px; bottom: 34px; width: 320px; max-height: min(60vh, 520px); display: flex; flex-direction: column; padding: 12px 14px; border-radius: 18px; }
+.route[hidden] { display: none; }
+.route-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 500; }
+.route-head button, .route-clear { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+.route-head button:hover, .route-clear:hover { color: var(--fg); background: var(--glass-hi); }
+.route-diff { display: flex; gap: 2px; margin: 10px 0 6px; background: rgba(0,0,0,.25); padding: 3px; border-radius: 11px; }
+.route-diff button { flex: 1; border: 0; background: none; padding: 6px 4px; border-radius: 8px; color: var(--muted); cursor: pointer; font-size: 12px; }
+.route-diff button[aria-pressed="true"] { background: var(--fg); color: #111; }
+.route-status { margin: 6px 0; color: var(--muted); font-size: 12.5px; }
+.route-status b { color: var(--fg); font-size: 15px; font-weight: 500; }
+.route-status .dim { color: var(--dim); font-size: 11px; }
+.route-steps { overflow: auto; min-height: 0; }
+.route-steps ol { list-style: none; margin: 0; padding: 0; }
+.route-steps li { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid var(--edge); font-size: 12.5px; }
+.route-steps .ic { width: 18px; flex: none; text-align: center; font-size: 12px; }
+.route-steps .ic.sw { height: 0; border-top: 3px solid; }
+.route-steps .ic.sw.dash { border-top-style: dashed; }
+.route-steps .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.route-steps .mt { color: var(--muted); font-variant-numeric: tabular-nums; }
+.route-clear { align-self: flex-start; margin-top: 6px; font-size: 12px; }
 
 /* Short messages (e.g. location blocked) */
 .toast { left: 50%; bottom: 34px; transform: translateX(-50%); padding: 10px 16px; border-radius: 14px; max-width: calc(100% - 120px); color: var(--fg); font-size: 12.5px; }
@@ -101,4 +136,6 @@ button { font: inherit; color: inherit; }
   .resorts { top: 84px; left: 16px; right: 16px; }
   .resorts button { flex: 1; padding: 9px 6px; }
   .brand .sub .lv, .brand .sub .rn { display: none; }
+  .route { left: 16px; right: 76px; width: auto; bottom: 16px; max-height: 46vh; }
+  .info { top: 140px; left: 16px; right: 16px; width: auto; }
 }

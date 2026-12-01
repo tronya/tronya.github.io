@@ -20,6 +20,7 @@
       <div class="title"><span class="name" data-resort-name>Bukovel</span> <span>Ski Map</span></div>
       <div class="sub"><span class="live-dot"></span><span class="lv">Live ·</span><span data-clock>--:--</span><span class="rn">· <span data-resort-name>Bukovel</span></span><span class="wx" data-weather></span></div>
     </div>
+    <button class="info-btn" data-act-info title="About this resort: passes, webcams, links">i</button>
   </header>
 
   <div class="glass resorts" role="tablist" aria-label="Resort" data-resorts></div>
@@ -32,8 +33,21 @@
     <button data-act="snow" aria-pressed="false" title="Snow">❄</button>
     <button data-act="light" aria-pressed="false" title="Day / night">☀</button>
     <button data-act="locate" aria-pressed="false" title="Where am I">◎</button>
+    <button data-act="route" aria-pressed="false" title="My route">⇢</button>
     <button data-act="reset" title="Reset view">⌂</button>
   </div>
+
+  <section class="glass info" data-info hidden aria-label="About the resort"></section>
+
+  <section class="glass route" data-route hidden aria-label="My route">
+    <div class="route-head"><span>My route</span><button data-route-act="close" title="Close">✕</button></div>
+    <div class="route-diff" role="group" aria-label="Hardest runs to use">
+      <button data-diff-max="easy">Easy</button><button data-diff-max="intermediate">Intermediate</button><button data-diff-max="advanced">Advanced</button>
+    </div>
+    <p class="route-status" data-route-status></p>
+    <div class="route-steps" data-route-steps></div>
+    <button class="route-clear" data-route-act="clear">New route</button>
+  </section>
 
   <div class="glass toast" data-toast role="status" hidden></div>
   <div class="fail" data-fail hidden></div>
