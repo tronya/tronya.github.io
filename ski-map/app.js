@@ -6,6 +6,7 @@ const config = await import('../config.js').then((m) => m.default || {}, () => (
 const TOKEN = config.MAPBOX_TOKEN || '';
 
 import { buildGraph, findRoute, nearestNode } from './route.js';
+import { LIFT_3D, liftParts, cabinParts, lampParts } from './lifts3d.js';
 
 const $ = (s) => document.querySelector(s);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -159,6 +160,7 @@ async function load(r = resort) {
         wind: rand(4, 12), hold: false, riders: 0,
       };
       p.key = String(l.key);
+      l.pointAt = (d) => pointAt(geo, d);
       lifts.push(l);
       const gap = CABIN_SPACING[type] || 60;
       const count = clamp(Math.round(geo.length / gap), 2, 40);
@@ -171,7 +173,28 @@ async function load(r = resort) {
   if (big[2]) big[2].queue = 13;
   if (big[1]) big[1].wind = 14.5;
   if (!r.view) VIEW = autoView(data);
+  build3D();
   return data;
+}
+
+/* ---------- 3D lifts and lamps ---------- */
+const empty = () => ({ type: 'FeatureCollection', features: [] });
+let solids3d = empty(), cables3d = empty();
+function build3D() {
+  const solids = [], spans = [];
+  for (const l of lifts) {
+    const p = liftParts(l);
+    solids.push(...p.solids);
+    spans.push(...p.spans);
+  }
+  solids.push(...lampParts(data.features));
+  solids3d = { type: 'FeatureCollection', features: solids };
+  cables3d = { type: 'FeatureCollection', features: spans };
+}
+function chairGeo() {
+  const features = [];
+  for (const c of cabins) if (LIFT_3D[c.lift.type]?.cabin) features.push(...cabinParts(c.lift, c.s, c.lift.hold));
+  return { type: 'FeatureCollection', features };
 }
 
 // Frame the runs and lifts, looking uphill along the longest lift (OSM draws lifts bottom to top).
@@ -194,7 +217,7 @@ function autoView(d) {
 function cabinGeo() {
   return {
     type: 'FeatureCollection',
-    features: cabins.map((c) => ({ type: 'Feature', properties: { hold: c.lift.hold }, geometry: { type: 'Point', coordinates: pointAt(c.lift.geo, c.s % c.lift.geo.length) } })),
+    features: cabins.map((c) => ({ type: 'Feature', properties: { hold: c.lift.hold, flat: !LIFT_3D[c.lift.type]?.cabin }, geometry: { type: 'Point', coordinates: pointAt(c.lift.geo, c.s % c.lift.geo.length) } })),
   };
 }
 
@@ -204,7 +227,6 @@ function addLayers() {
   map.addLayer({ id: 'bk-area', type: 'line', source: 'bk', filter: ['==', ['get', 'kind'], 'area'], paint: { 'line-color': '#ecebe7', 'line-opacity': 0.35, 'line-width': 1.2, 'line-dasharray': [2, 2] } });
   const pistes = ['==', ['get', 'kind'], 'piste'];
   const liftsF = ['==', ['get', 'kind'], 'lift'];
-  map.addLayer({ id: 'bk-piste-lit', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'lit'], true]], layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' }, paint: { 'line-color': '#ffb02e', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 12, 16, 26], 'line-blur': 9, 'line-opacity': 0.85 } });
   map.addLayer({ id: 'bk-piste-glow', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 12, 'line-blur': 8, 'line-opacity': 0.22 } });
   map.addLayer({ id: 'bk-piste-case', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'diff'], 'advanced']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 8] } });
   map.addLayer({ id: 'bk-piste', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2, 16, 5], 'line-opacity': ['case', ['get', 'open'], 0.95, 0.35] } });
@@ -215,7 +237,16 @@ function addLayers() {
   map.addLayer({ id: 'bk-piste-hit', type: 'line', source: 'bk', filter: pistes, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 } });
   map.addLayer({ id: 'bk-lift-hit', type: 'line', source: 'bk', filter: liftsF, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 } });
   map.addSource('bk-cabins', { type: 'geojson', data: cabinGeo() });
-  map.addLayer({ id: 'bk-cabin', type: 'circle', source: 'bk-cabins', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 16, 4], 'circle-color': ['case', ['get', 'hold'], '#e5352b', '#ffffff'], 'circle-pitch-alignment': 'map' } });
+  // Close up, chairs and gondolas become 3D (below); their flat dots fade out.
+  map.addLayer({ id: 'bk-cabin', type: 'circle', source: 'bk-cabins', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 16, 4], 'circle-color': ['case', ['get', 'hold'], '#e5352b', '#ffffff'], 'circle-pitch-alignment': 'map', 'circle-opacity': ['step', ['zoom'], 1, 14, ['case', ['get', 'flat'], 1, 0]] } });
+  map.addSource('lift-3d', { type: 'geojson', data: solids3d });
+  map.addSource('cables', { type: 'geojson', data: cables3d, lineMetrics: true });
+  map.addSource('chairs-3d', { type: 'geojson', data: empty() });
+  map.addLayer({ id: 'cable', type: 'line', source: 'cables', minzoom: 13, layout: { 'line-elevation-reference': 'ground', 'line-z-offset': ['-', ['get', 'h'], ['*', 4, ['get', 'sag'], ['line-progress'], ['-', 1, ['line-progress']]]], 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#cfcfca', 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.5, 15, 1.2, 18, 2.5], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.9] } });
+  map.addLayer({ id: 'pylon-3d', type: 'fill-extrusion', source: 'lift-3d', minzoom: 13, filter: ['all', ['!', ['has', 'part']], ['==', ['geometry-type'], 'Polygon']], paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } });
+  map.addLayer({ id: 'lamp-glow', type: 'circle', source: 'lift-3d', minzoom: 13, filter: ['==', ['get', 'part'], 'light'], layout: { visibility: 'none' }, paint: { 'circle-color': '#ffc85a', 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 13, 3, 17, 48, 19, 190], 'circle-blur': 1, 'circle-opacity': 0.4, 'circle-pitch-alignment': 'map' } });
+  map.addLayer({ id: 'lamp-3d', type: 'fill-extrusion', source: 'lift-3d', minzoom: 13, filter: ['all', ['has', 'part'], ['==', ['geometry-type'], 'Polygon']], paint: { 'fill-extrusion-color': ['match', ['get', 'part'], 'head', '#6b6f75', '#5b5f66'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } });
+  map.addLayer({ id: 'chair-3d', type: 'fill-extrusion', source: 'chairs-3d', minzoom: 14, paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } });
 
   // One tap handler: of the runs and lifts near the tap, open the one whose line is closest.
   map.on('click', (e) => {
@@ -252,6 +283,7 @@ function addLayers() {
   map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7, 'circle-color': ['match', ['get', 'end'], 'from', '#46d3ff', '#ffffff'], 'circle-stroke-color': '#05202b', 'circle-stroke-width': 2.5, 'circle-pitch-alignment': 'map' } });
   map.on('click', routeClick);
   ready = true;
+  nightShown = null; // the layers are new, so apply the lighting to them even if it hasn't changed
   applyLight();
 }
 
@@ -291,9 +323,8 @@ function applyFilter() {
   const shown = LEGEND.filter((d) => !hiddenDiff.has(d));
   const f = ['all', ['==', ['get', 'kind'], 'piste'], ['in', ['get', 'diff'], ['literal', shown]]];
   for (const id of ['bk-piste-glow', 'bk-piste', 'bk-piste-hit']) map.setFilter(id, f);
-  map.setFilter('bk-piste-lit', ['all', f, ['==', ['get', 'lit'], true]]);
   map.setFilter('bk-piste-case', ['all', f, ['==', ['get', 'diff'], 'advanced']]);
-  for (const id of ['bk-lift', 'bk-lift-hit', 'bk-lift-label', 'bk-cabin', 'bk-station']) map.setLayoutProperty(id, 'visibility', hiddenDiff.has('lift') ? 'none' : 'visible');
+  for (const id of ['bk-lift', 'bk-lift-hit', 'bk-lift-label', 'bk-cabin', 'bk-station', 'cable', 'pylon-3d', 'chair-3d']) map.setLayoutProperty(id, 'visibility', hiddenDiff.has('lift') ? 'none' : 'visible');
 }
 
 function step() {
@@ -460,7 +491,7 @@ function profileHTML(pr, color) {
 
 /* ---------- day / night ---------- */
 // Lighting follows the real sun at the resort ("auto"); the ☾ button cycles auto → day → night.
-// At night unlit runs fade and runs tagged lit in OpenStreetMap glow.
+// At night unlit runs fade, and lamp posts along runs tagged lit in OpenStreetMap light up.
 function sunAltitude(lng, lat, date = new Date()) {
   const rad = Math.PI / 180, d = date / 864e5 - 10957.5; // days since J2000
   const g = (357.529 + 0.98560028 * d) * rad, q = 280.459 + 0.98564736 * d;
@@ -488,9 +519,10 @@ function applyLight() {
   map.setPaintProperty('shade', 'hillshade-highlight-color', night ? '#5a6478' : '#ffffff');
   map.setFog({ range: [1, 9], color: night ? '#0b0d12' : '#1a1c1f', 'high-color': night ? '#0d1220' : '#24272c', 'horizon-blend': 0.12, 'space-color': night ? '#05070c' : '#0d0e0f', 'star-intensity': night ? 0.5 : 0 });
   if (!ready) return;
-  map.setLayoutProperty('bk-piste-lit', 'visibility', night ? 'visible' : 'none');
   map.setPaintProperty('bk-piste', 'line-opacity', night ? ['case', ['==', ['get', 'lit'], true], 1, 0.4] : ['case', ['get', 'open'], 0.95, 0.35]);
   map.setPaintProperty('bk-piste-glow', 'line-opacity', night ? 0.08 : 0.22);
+  map.setPaintProperty('lamp-3d', 'fill-extrusion-color', ['match', ['get', 'part'], 'head', night ? '#ffe3a1' : '#6b6f75', '#5b5f66']);
+  map.setLayoutProperty('lamp-glow', 'visibility', night ? 'visible' : 'none');
   renderLegend();
 }
 function setLightMode(m) {
@@ -632,7 +664,11 @@ function frame(now) {
   last = now;
   if (ready) {
     for (const c of cabins) if (!c.lift.hold) c.s += (LIFT_SPEED[c.lift.type] || 4) * 6 * dt;
-    if (now - lastData > 50) { map.getSource('bk-cabins').setData(cabinGeo()); lastData = now; }
+    if (now - lastData > 50) {
+      map.getSource('bk-cabins').setData(cabinGeo());
+      if (map.getZoom() >= 14) map.getSource('chairs-3d').setData(chairGeo());
+      lastData = now;
+    }
     if (spin && !map.isMoving()) map.setBearing(map.getBearing() + dt * 4);
   }
   requestAnimationFrame(frame);
@@ -671,6 +707,9 @@ async function switchResort(id) {
   if (ready) {
     map.getSource('bk').setData(data);
     map.getSource('bk-cabins').setData(cabinGeo());
+    map.getSource('lift-3d').setData(solids3d);
+    map.getSource('cables').setData(cables3d);
+    map.getSource('chairs-3d').setData(empty());
     applyFilter();
   }
   map?.flyTo({ ...VIEW, duration: 2200, essential: true });
