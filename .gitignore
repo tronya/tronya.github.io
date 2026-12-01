@@ -6,7 +6,14 @@
 .vscode/
 .idea/
 
+# Settings: your values live in .env (copy .env.example); config.js is generated from them
+.env
+.env.*
+!.env.example
+config.js
+
 # Planner: your private calendar stays on your machine
 planner/calendar.ics
-planner/.ics-url
-planner/holidays.ics
+
+# Python
+__pycache__/

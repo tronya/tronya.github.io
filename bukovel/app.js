@@ -1,18 +1,9 @@
 // Bukovel ski map: real pistes and lifts from OpenStreetMap (pistes.geojson, ODbL) on a 3D
 // Mapbox map, with simulated lift queues, wind and skier counts on top.
 
-// Mapbox token. It is not stored in the repo: the Pages workflow fills EMBEDDED_TOKEN from
-// the MAPBOX_TOKEN Actions secret at deploy time. Locally, the page takes #token=pk... once and
-// remembers it in this browser.
-const EMBEDDED_TOKEN = '';
-function readToken() {
-  const fromUrl = new URLSearchParams(location.hash.slice(1)).get('token') || new URLSearchParams(location.search).get('token');
-  try {
-    if (fromUrl) localStorage.setItem('mapbox-token', fromUrl);
-    return fromUrl || EMBEDDED_TOKEN || localStorage.getItem('mapbox-token') || '';
-  } catch { return fromUrl || EMBEDDED_TOKEN; }
-}
-const TOKEN = readToken();
+// Mapbox token comes from MAPBOX_TOKEN: the Actions secret on deploy, .env locally (via serve.py).
+const config = await import('../config.js').then((m) => m.default || {}, () => ({}));
+const TOKEN = config.MAPBOX_TOKEN || '';
 
 const $ = (s) => document.querySelector(s);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -61,7 +52,7 @@ const WIND_LIMIT = { gondola: 18, chair_lift: 15, mixed_lift: 16 };
 let map;
 try {
   if (!window.mapboxgl) throw new Error('Mapbox GL JS did not load.');
-  if (!TOKEN) throw new Error('No Mapbox token. Open this page once with #token=pk.… at the end of the address.');
+  if (!TOKEN) throw new Error('No Mapbox token. Set MAPBOX_TOKEN in .env (locally) or in the repo Actions secrets.');
   mapboxgl.accessToken = TOKEN;
   if (!mapboxgl.supported || !mapboxgl.supported()) throw new Error('WebGL is not available in this browser.');
   map = new mapboxgl.Map({
