@@ -30,10 +30,12 @@
     <button data-act="3d" aria-pressed="true" title="Toggle 3D terrain">3D</button>
     <button data-act="spin" aria-pressed="false" title="Orbit camera">⟳</button>
     <button data-act="snow" aria-pressed="false" title="Snow">❄</button>
+    <button data-act="light" aria-pressed="false" title="Day / night">☀</button>
     <button data-act="locate" aria-pressed="false" title="Where am I">◎</button>
     <button data-act="reset" title="Reset view">⌂</button>
   </div>
 
+  <div class="glass toast" data-toast role="status" hidden></div>
   <div class="fail" data-fail hidden></div>
 
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>

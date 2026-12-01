@@ -108,6 +108,7 @@ function setupMap() {
   map.setTerrain({ source: 'dem', exaggeration: 1.45 });
   map.setFog({ range: [1, 9], color: '#1a1c1f', 'high-color': '#24272c', 'horizon-blend': 0.12, 'space-color': '#0d0e0f', 'star-intensity': 0 });
   applySnow();
+  applyLight();
   if (!data) return; // the data load below adds the layers once it arrives
   addLayers();
   applyFilter();
@@ -196,16 +197,20 @@ function addLayers() {
   map.addLayer({ id: 'bk-area', type: 'line', source: 'bk', filter: ['==', ['get', 'kind'], 'area'], paint: { 'line-color': '#ecebe7', 'line-opacity': 0.35, 'line-width': 1.2, 'line-dasharray': [2, 2] } });
   const pistes = ['==', ['get', 'kind'], 'piste'];
   const liftsF = ['==', ['get', 'kind'], 'lift'];
+  map.addLayer({ id: 'bk-piste-lit', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'lit'], true]], layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' }, paint: { 'line-color': '#ffd27a', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 14, 16, 30], 'line-blur': 12, 'line-opacity': 0.55 } });
   map.addLayer({ id: 'bk-piste-glow', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 12, 'line-blur': 8, 'line-opacity': 0.22 } });
   map.addLayer({ id: 'bk-piste-case', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'diff'], 'advanced']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 8] } });
   map.addLayer({ id: 'bk-piste', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2, 16, 5], 'line-opacity': ['case', ['get', 'open'], 0.95, 0.35] } });
   map.addLayer({ id: 'bk-lift', type: 'line', source: 'bk', filter: liftsF, paint: { 'line-color': LIFT_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3], 'line-dasharray': [3, 1.5] } });
   map.addLayer({ id: 'bk-station', type: 'circle', source: 'bk', filter: ['==', ['get', 'kind'], 'station'], paint: { 'circle-radius': 4, 'circle-color': '#d8d8d4', 'circle-stroke-color': '#111', 'circle-stroke-width': 1.5, 'circle-pitch-alignment': 'map' } });
   map.addLayer({ id: 'bk-lift-label', type: 'symbol', source: 'bk', filter: ['all', liftsF, ['any', ['has', 'ref'], ['has', 'name']]], layout: { 'symbol-placement': 'line-center', 'text-field': ['coalesce', ['get', 'ref'], ['get', 'name']], 'text-size': 11, 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'] }, paint: { 'text-color': '#111', 'text-halo-color': LIFT_COLOR, 'text-halo-width': 3 } });
+  // Wide invisible lines so runs and lifts are easy to tap on a phone.
+  map.addLayer({ id: 'bk-piste-hit', type: 'line', source: 'bk', filter: pistes, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 } });
+  map.addLayer({ id: 'bk-lift-hit', type: 'line', source: 'bk', filter: liftsF, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 } });
   map.addSource('bk-cabins', { type: 'geojson', data: cabinGeo() });
   map.addLayer({ id: 'bk-cabin', type: 'circle', source: 'bk-cabins', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 16, 4], 'circle-color': ['case', ['get', 'hold'], '#e5352b', '#ffffff'], 'circle-pitch-alignment': 'map' } });
 
-  map.on('click', 'bk-piste', (e) => {
+  map.on('click', 'bk-piste-hit', (e) => {
     const p = e.features[0].properties;
     const len = Math.round(measure(e.features[0].geometry.coordinates).length);
     popup(e.lngLat, `<h4>${p.name || (p.ref ? `Piste ${p.ref}` : 'Piste')}</h4>
@@ -215,15 +220,16 @@ function addLayers() {
       <div class="row">Segment length <b>${len} m</b></div>
       ${profileHTML(profile(e.features[0].geometry.coordinates), p.diff === 'advanced' ? '#f2f2ee' : p.color)}`);
   });
-  map.on('click', 'bk-lift', (e) => {
+  map.on('click', 'bk-lift-hit', (e) => {
     const l = lifts.find((x) => String(x.key) === String(e.features[0].properties.key));
     if (l) popup(e.lngLat, liftPopup(l) + profileHTML(profile(l.geo.path), LIFT_COLOR));
   });
-  for (const id of ['bk-piste', 'bk-lift']) {
+  for (const id of ['bk-piste-hit', 'bk-lift-hit']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
     map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
   }
   ready = true;
+  applyLight();
 }
 
 const popup = (at, html) => new mapboxgl.Popup({ offset: 10 }).setLngLat(at).setHTML(`<div class="pop">${html}</div>`).addTo(map);
@@ -238,22 +244,27 @@ function liftPopup(l) {
 /* ---------- panels ---------- */
 function renderLegend() {
   const count = {};
-  for (const f of data?.features || []) if (f.properties.kind === 'piste') count[f.properties.diff] = (count[f.properties.diff] || 0) + 1;
+  for (const f of data?.features || []) if (f.properties.kind === 'piste') {
+    count[f.properties.diff] = (count[f.properties.diff] || 0) + 1;
+    if (f.properties.lit === true || f.properties.lit === 'true') count.lit = (count.lit || 0) + 1;
+  }
   $('[data-lines]').innerHTML = LEGEND.filter((d) => count[d]).map((d) => `<button data-diff="${d}" aria-pressed="${!hiddenDiff.has(d)}"><span class="sw" style="border-color:${DIFF[d].color}"></span><b>${count[d]}</b><span class="l">${DIFF[d].label} runs</span></button>`).join('')
     + `<button data-diff="lift" aria-pressed="${!hiddenDiff.has('lift')}"><span class="sw dash" style="border-color:${LIFT_COLOR}"></span><b>${lifts.length}</b><span class="l">Lifts</span></button>`
+    + (isNight() ? `<p class="note">☾ ${count.lit ? `${count.lit} run segments lit for night skiing` : 'No runs marked as lit in OpenStreetMap'}</p>` : '')
     + (resort.note ? `<p class="note">${resort.note}</p>` : '');
 }
 function applyFilter() {
   const shown = LEGEND.filter((d) => !hiddenDiff.has(d));
   const f = ['all', ['==', ['get', 'kind'], 'piste'], ['in', ['get', 'diff'], ['literal', shown]]];
-  for (const id of ['bk-piste-glow', 'bk-piste']) map.setFilter(id, f);
+  for (const id of ['bk-piste-glow', 'bk-piste', 'bk-piste-hit']) map.setFilter(id, f);
+  map.setFilter('bk-piste-lit', ['all', f, ['==', ['get', 'lit'], true]]);
   map.setFilter('bk-piste-case', ['all', f, ['==', ['get', 'diff'], 'advanced']]);
-  for (const id of ['bk-lift', 'bk-lift-label', 'bk-cabin', 'bk-station']) map.setLayoutProperty(id, 'visibility', hiddenDiff.has('lift') ? 'none' : 'visible');
+  for (const id of ['bk-lift', 'bk-lift-hit', 'bk-lift-label', 'bk-cabin', 'bk-station']) map.setLayoutProperty(id, 'visibility', hiddenDiff.has('lift') ? 'none' : 'visible');
 }
 
 function step() {
   // Simulated wind at the lift tops leans toward the real wind (stronger up high).
-  if (weather) for (const l of lifts) l.wind += (weather.wind * 1.4 - l.wind) * 0.05;
+  if (weather) for (const l of lifts) l.wind += (weather.wind * 1.4 + 1 - l.wind) * 0.35;
   for (const l of lifts) {
     const limit = WIND_LIMIT[l.type] || 99;
     l.wind = clamp(l.wind + rand(-0.8, 0.85), 2, 22);
@@ -338,7 +349,7 @@ function snowSpec(k) {
 }
 const SNOW_MODES = ['auto', 'on', 'off'];
 let snowMode = 'auto';
-try { const m = localStorage.getItem('ski-map:snow'); if (SNOW_MODES.includes(m)) snowMode = m; } catch {}
+try { const m = localStorage.getItem('ski-map:snow-mode'); if (SNOW_MODES.includes(m)) snowMode = m; } catch {}
 function applySnow() {
   const k = snowMode === 'on' ? Math.max(snowing(), 0.7) : snowMode === 'off' ? 0 : snowing();
   const b = document.querySelector('[data-act="snow"]');
@@ -351,8 +362,17 @@ function applySnow() {
 }
 function setSnowMode(m) {
   snowMode = m;
-  try { localStorage.setItem('ski-map:snow', m); } catch {}
+  try { localStorage.setItem('ski-map:snow-mode', m); } catch {}
   applySnow();
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $('[data-toast]');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 4000);
 }
 
 /* ---------- where am I ---------- */
@@ -365,7 +385,7 @@ function locate() {
     const btn = $('[data-act="locate"]');
     geo.on('trackuserlocationstart', () => btn.setAttribute('aria-pressed', 'true'));
     geo.on('trackuserlocationend', () => btn.setAttribute('aria-pressed', 'false'));
-    geo.on('error', (e) => { btn.setAttribute('aria-pressed', 'false'); btn.title = e.code === 1 ? 'Location permission denied' : 'Location unavailable'; });
+    geo.on('error', (e) => { btn.setAttribute('aria-pressed', 'false'); toast(e.code === 1 ? 'Location is blocked for this site. Allow it in the browser settings.' : 'Could not get your location.'); });
     map.once('idle', () => geo.trigger());
     map.triggerRepaint();
     return;
@@ -403,6 +423,49 @@ function profileHTML(pr, color) {
     <div class="row">Vertical <b>${Math.round(drop)} m · ${grade}% avg</b></div>`;
 }
 
+/* ---------- day / night ---------- */
+// Lighting follows the real sun at the resort ("auto"); the ☾ button cycles auto → day → night.
+// At night unlit runs fade and runs tagged lit in OpenStreetMap glow.
+function sunAltitude(lng, lat, date = new Date()) {
+  const rad = Math.PI / 180, d = date / 864e5 - 10957.5; // days since J2000
+  const g = (357.529 + 0.98560028 * d) * rad, q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad, e = (23.439 - 3.6e-7 * d) * rad;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ha = ((280.16 + 360.9856235 * d) * rad + lng * rad) - ra;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha)) / rad;
+}
+const LIGHT_MODES = ['auto', 'day', 'night'];
+let lightMode = 'auto';
+try { const m = localStorage.getItem('ski-map:light'); if (LIGHT_MODES.includes(m)) lightMode = m; } catch {}
+const isNight = () => (lightMode === 'auto' ? sunAltitude(...(resort.view || VIEW).center) < -4 : lightMode === 'night');
+let nightShown = null;
+function applyLight() {
+  const night = isNight();
+  const b = $('[data-act="light"]');
+  b.textContent = night ? '☾' : '☀';
+  b.dataset.mode = lightMode;
+  b.setAttribute('aria-pressed', String(lightMode !== 'auto'));
+  b.title = lightMode === 'auto' ? `Light: follows the sun (${night ? 'night' : 'day'} now)` : `Light: always ${lightMode}`;
+  if (!map || !styleReady || night === nightShown) return;
+  nightShown = night;
+  map.setPaintProperty('sat', 'raster-brightness-max', night ? 0.3 : 0.78);
+  map.setPaintProperty('sat', 'raster-saturation', night ? -0.95 : -0.82);
+  map.setPaintProperty('shade', 'hillshade-highlight-color', night ? '#5a6478' : '#ffffff');
+  map.setFog({ range: [1, 9], color: night ? '#0b0d12' : '#1a1c1f', 'high-color': night ? '#0d1220' : '#24272c', 'horizon-blend': 0.12, 'space-color': night ? '#05070c' : '#0d0e0f', 'star-intensity': night ? 0.5 : 0 });
+  if (!ready) return;
+  map.setLayoutProperty('bk-piste-lit', 'visibility', night ? 'visible' : 'none');
+  map.setPaintProperty('bk-piste', 'line-opacity', night ? ['case', ['==', ['get', 'lit'], true], 1, 0.4] : ['case', ['get', 'open'], 0.95, 0.35]);
+  map.setPaintProperty('bk-piste-glow', 'line-opacity', night ? 0.08 : 0.22);
+  renderLegend();
+}
+function setLightMode(m) {
+  lightMode = m;
+  try { localStorage.setItem('ski-map:light', m); } catch {}
+  nightShown = null;
+  applyLight();
+}
+setInterval(() => lightMode === 'auto' && applyLight(), 60e3);
+
 /* ---------- controls ---------- */
 let spin = false;
 $('.ctrls').addEventListener('click', (e) => {
@@ -415,6 +478,8 @@ $('.ctrls').addEventListener('click', (e) => {
     map.easeTo({ pitch: on ? VIEW.pitch : 0, duration: 900 });
   } else if (b.dataset.act === 'snow') {
     setSnowMode(SNOW_MODES[(SNOW_MODES.indexOf(snowMode) + 1) % SNOW_MODES.length]);
+  } else if (b.dataset.act === 'light') {
+    setLightMode(LIGHT_MODES[(LIGHT_MODES.indexOf(lightMode) + 1) % LIGHT_MODES.length]);
   } else if (b.dataset.act === 'locate') {
     locate();
   } else if (b.dataset.act === 'spin') {
@@ -479,10 +544,13 @@ async function switchResort(id) {
   map?.flyTo({ ...VIEW, duration: 2200, essential: true });
   tick();
   refreshWeather();
+  nightShown = null;
+  applyLight();
 }
 const showLoadError = (err) => ($('[data-lines]').innerHTML = `<span class="l" style="padding:8px 10px">Could not load pistes: ${err.message}</span>`);
 
 setInterval(refreshWeather, 10 * 60e3);
+applyLight();
 load().then(() => {
   refreshWeather();
   renderLegend();
