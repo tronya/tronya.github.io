@@ -107,6 +107,7 @@ function setupMap() {
   styleReady = true;
   map.setTerrain({ source: 'dem', exaggeration: 1.45 });
   map.setFog({ range: [1, 9], color: '#1a1c1f', 'high-color': '#24272c', 'horizon-blend': 0.12, 'space-color': '#0d0e0f', 'star-intensity': 0 });
+  setSnow(snowOn);
   if (!data) return; // the data load below adds the layers once it arrives
   addLayers();
   applyFilter();
@@ -271,6 +272,22 @@ $('[data-lines]').addEventListener('click', (e) => {
 
 
 
+/* ---------- snow ---------- */
+// Mapbox GL JS falling snow (experimental API since v3.9). On by default, remembered per browser.
+const SNOW = {
+  density: 0.85, intensity: 1, 'flake-size': 0.8, direction: [0, 50],
+  color: '#ffffff', opacity: 0.95, 'center-thinning': 0.3,
+  vignette: 0.25, 'vignette-color': '#9fb0c2',
+};
+let snowOn = true;
+try { snowOn = localStorage.getItem('ski-map:snow') !== 'off'; } catch {}
+function setSnow(on) {
+  snowOn = on;
+  document.querySelector('[data-act="snow"]')?.setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('ski-map:snow', on ? 'on' : 'off'); } catch {}
+  if (map?.setSnow && styleReady) map.setSnow(on ? SNOW : null);
+}
+
 /* ---------- controls ---------- */
 let spin = false;
 $('.ctrls').addEventListener('click', (e) => {
@@ -281,6 +298,8 @@ $('.ctrls').addEventListener('click', (e) => {
     b.setAttribute('aria-pressed', String(on));
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.45 } : null);
     map.easeTo({ pitch: on ? VIEW.pitch : 0, duration: 900 });
+  } else if (b.dataset.act === 'snow') {
+    setSnow(!snowOn);
   } else if (b.dataset.act === 'spin') {
     spin = !spin;
     b.setAttribute('aria-pressed', String(spin));
