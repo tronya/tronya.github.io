@@ -43,6 +43,14 @@ jobs:
           PY
           fi
 
+      - name: Save Ukrainian public holidays for /planner/
+        # Public calendar; the page can't fetch it from Google itself (CORS).
+        run: |
+          curl -fsSL --retry 3 -o planner/holidays.ics \
+            'https://calendar.google.com/calendar/ical/uk.ukrainian%23holiday%40group.v.calendar.google.com/public/basic.ics' \
+            && grep -q BEGIN:VCALENDAR planner/holidays.ics \
+            || { echo "::warning::Could not download the holidays calendar"; rm -f planner/holidays.ics; }
+
       - name: Remove repo-only files
         run: rm -rf .git .github
 

@@ -125,19 +125,25 @@ function itemsOf(date) {
 const isToday = (d) => keyOf(d) === keyOf(new Date());
 
 // ---------- calendar (.ics) ----------
-const cal = { text: '', source: '', byDay: new Map(), allDay: new Map(), from: 0, to: 0 };
+// texts: every loaded calendar; personal: true when one of them is yours (not only holidays)
+const cal = { texts: [], personal: false, byDay: new Map(), allDay: new Map(), from: 0, to: 0 };
 function buildCalendar(around) {
   cal.byDay.clear(); cal.allDay.clear();
-  if (!cal.text) return;
+  if (!cal.texts.length) return;
   const from = addDays(mondayOf(around), -63), to = addDays(mondayOf(around), 70);
   cal.from = +from; cal.to = +to;
   let occ = [];
-  try { occ = readIcs(cal.text, from, to); } catch (err) { console.warn('Calendar could not be read', err); }
+  for (const t of cal.texts) {
+    try { occ = occ.concat(readIcs(t, from, to)); } catch (err) { console.warn('Calendar could not be read', err); }
+  }
   const add = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
   for (const o of occ) {
     if (o.allDay) {
       // all-day dates are calendar dates: walk them without time zones
-      for (let d = new Date(o.start); d < o.end; d = addDays(d, 1)) add(cal.allDay, keyOf(d), o.title);
+      for (let d = new Date(o.start); d < o.end; d = addDays(d, 1)) {
+        const list = cal.allDay.get(keyOf(d));
+        if (!list?.includes(o.title)) add(cal.allDay, keyOf(d), o.title);
+      }
       continue;
     }
     // split anything that crosses midnight into one piece per day
@@ -152,22 +158,22 @@ function buildCalendar(around) {
   }
 }
 function calFor(date) {
-  if (cal.text && (+date < cal.from || +date >= cal.to)) buildCalendar(date);
+  if (cal.texts.length && (+date < cal.from || +date >= cal.to)) buildCalendar(date);
   return cal.byDay.get(keyOf(date)) || [];
 }
 // Everything shown on a day: your own items (samples hidden once a calendar is in) + calendar events.
 function dayItems(date) {
   const own = itemsOf(date);
-  return cal.text ? [...own.filter((i) => !i.sample), ...calFor(date)] : own;
+  return cal.personal ? [...own.filter((i) => !i.sample), ...calFor(date)] : [...own, ...calFor(date)];
 }
-function setCalendar(text, source) {
-  cal.text = text && /BEGIN:VCALENDAR/.test(text) ? text : '';
-  cal.source = cal.text ? source : '';
+function setCalendars(texts, personal) {
+  cal.texts = texts.filter((t) => /BEGIN:VCALENDAR/.test(t));
+  cal.personal = personal && cal.texts.length > 0;
   cal.from = cal.to = 0;
   buildCalendar(selected);
   const btn = $('.cal-btn');
-  btn.classList.toggle('on', !!cal.text);
-  btn.title = cal.text ? 'Calendar connected' : 'Show events from your calendar';
+  btn.classList.toggle('on', cal.personal);
+  btn.title = cal.personal ? 'Calendars connected' : 'Show events from your calendars';
   render();
 }
 
@@ -239,7 +245,7 @@ function renderWeek() {
   for (let i = 0; i < 7; i++) {
     const d = addDays(weekStart, i), k = keyOf(d);
     const cls = ['day', k === keyOf(selected) && 'sel', k === today && 'today'].filter(Boolean).join(' ');
-    const count = (state.days[k] || []).filter((i) => !cal.text || !i.sample).length + (cal.byDay.get(k) || []).length;
+    const count = (state.days[k] || []).filter((i) => !cal.personal || !i.sample).length + (cal.byDay.get(k) || []).length;
     const n = Math.min(4, Math.ceil(count / 4));
     html += `<button type="button" class="${cls}" data-date="${k}" aria-pressed="${k === keyOf(selected)}"
       aria-label="${d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}">
@@ -521,21 +527,45 @@ sheet.addEventListener('submit', (e) => {
 });
 
 // ---------- calendar settings ----------
-// The calendar address lives only in this browser (localStorage). Google doesn't let a
-// web page download it directly (CORS), so the page asks the local server (serve.py)
-// to fetch it; the last good copy is kept so the calendar still shows elsewhere.
-const ICS_URL_KEY = 'tronya.planner.icsUrl';
+// Calendar addresses live only in this browser (localStorage), together with the last
+// good copy of each. Google doesn't let a web page download a calendar (CORS), so the
+// page asks the local server (serve.py) to fetch it. Ukrainian public holidays are on by
+// default: the deploy saves them next to the page as holidays.ics.
+const CALS_KEY = 'tronya.planner.calendars';      // [{ id, url?, name, text, at }]
+const HOLIDAYS_OFF_KEY = 'tronya.planner.holidaysOff';
+const HOLIDAYS_URL = 'https://calendar.google.com/calendar/ical/uk.ukrainian%23holiday%40group.v.calendar.google.com/public/basic.ics';
 const store = {
   get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } },
   del: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
-const calSheet = $('.cal-sheet'), calStatus = $('.cal-status');
+const calSheet = $('.cal-sheet'), calStatus = $('.cal-status'), calList = $('.cal-list');
 const isIcs = (t) => /BEGIN:VCALENDAR/.test(t);
+let cals = [];
+try { cals = JSON.parse(store.get(CALS_KEY) || '[]'); } catch { cals = []; }
+// one-time move from the single-calendar version
+{
+  const oldUrl = store.get('tronya.planner.icsUrl'), oldText = store.get(ICS_KEY);
+  if (!cals.length && (oldUrl || oldText)) cals.push({ id: newId(), url: oldUrl, name: '', text: oldText, at: 0 });
+  store.del('tronya.planner.icsUrl'); store.del(ICS_KEY);
+}
+let holidays = { text: '', on: store.get(HOLIDAYS_OFF_KEY) !== '1' };
+
+function saveCals() {
+  if (store.set(CALS_KEY, JSON.stringify(cals))) return true;
+  // too big for localStorage: keep the addresses, drop the cached copies
+  return store.set(CALS_KEY, JSON.stringify(cals.map((c) => ({ ...c, text: c.url ? '' : c.text }))));
+}
+function nameOf(c, text = c.text) {
+  const m = text && text.match(/^X-WR-CALNAME:(.*)$/m);
+  if (m && m[1].trim()) return m[1].trim();
+  if (c.name) return c.name;
+  const g = c.url && c.url.match(/\/ical\/([^/]+)\//);
+  return g ? decodeURIComponent(g[1]) : 'Calendar';
+}
 
 async function fetchIcs(url) {
-  const tries = [url, `calendar.ics?src=${encodeURIComponent(url)}`];
-  for (const u of tries) {
+  for (const u of [url, `calendar.ics?src=${encodeURIComponent(url)}`]) {
     try {
       const r = await fetch(u, { cache: 'no-store' });
       const t = r.ok ? await r.text() : '';
@@ -546,50 +576,74 @@ async function fetchIcs(url) {
 }
 
 function setStatus(msg, kind = '') { calStatus.textContent = msg; calStatus.dataset.kind = kind; }
+function apply() {
+  const texts = cals.map((c) => c.text).filter(Boolean);
+  setCalendars(holidays.on && holidays.text ? [...texts, holidays.text] : texts, texts.length > 0);
+  renderCalList();
+}
 
-async function loadCalendar() {
-  const url = store.get(ICS_URL_KEY), cached = store.get(ICS_KEY);
-  if (url) {
-    const text = await fetchIcs(url);
-    if (text) {
-      store.set(ICS_KEY, text);
-      setCalendar(text, 'url');
-      setStatus(`Updated ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`, 'ok');
-      return true;
-    }
-    if (cached) { setCalendar(cached, 'url'); setStatus('Could not refresh: showing the last copy. Run planner/serve.py locally to update.', 'warn'); return true; }
-    setStatus('Could not download it. Google blocks this from a web page: open the planner through planner/serve.py, or import an .ics file.', 'warn');
-    setCalendar('', '');
-    return false;
+async function refreshCalendars() {
+  let failed = 0;
+  await Promise.all(cals.filter((c) => c.url).map(async (c) => {
+    const t = await fetchIcs(c.url);
+    if (t) { c.text = t; c.at = Date.now(); c.name = nameOf(c, t); c.error = false; } else { failed++; c.error = true; }
+  }));
+  if (holidays.on && !holidays.text) {
+    try {
+      const r = await fetch('holidays.ics');
+      const t = r.ok ? await r.text() : '';
+      holidays.text = isIcs(t) ? t : await fetchIcs(HOLIDAYS_URL);
+    } catch { holidays.text = await fetchIcs(HOLIDAYS_URL); }
   }
-  if (cached) { setCalendar(cached, 'file'); setStatus('Showing an imported .ics file.', 'ok'); return true; }
-  // a calendar the local server was set up with (planner/.ics-url)
-  try {
-    const r = await fetch('calendar.ics', { cache: 'no-store' });
-    const t = r.ok ? await r.text() : '';
-    if (isIcs(t)) { setCalendar(t, 'server'); setStatus('Calendar from the local server.', 'ok'); return true; }
-  } catch { /* none */ }
-  setCalendar('', '');
-  return false;
+  saveCals();
+  apply();
+  if (failed) setStatus('Some calendars could not be refreshed. Google blocks this from a web page: open the planner through planner/serve.py to update them.', 'warn');
+  return !failed;
 }
 
-function openCal() {
-  calSheet.elements.url.value = store.get(ICS_URL_KEY);
-  calSheet.querySelector('[data-act="remove"]').hidden = !cal.text;
-  scrim.hidden = false; calSheet.hidden = false;
+// ---------- calendar sheet ----------
+function renderCalList() {
+  const rows = cals.map((c) => `
+    <li><span class="dot${c.text ? '' : ' off'}"></span>
+      <span class="cal-name">${esc(nameOf(c))}<small>${c.url ? (c.error && !c.text ? 'Not loaded yet' : c.at ? `Updated ${new Date(c.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Saved copy') : 'Imported file'}</small></span>
+      <button type="button" class="x" data-remove="${c.id}" aria-label="Remove ${esc(nameOf(c))}">×</button></li>`);
+  rows.push(`
+    <li><span class="dot hol${holidays.on && holidays.text ? '' : ' off'}"></span>
+      <span class="cal-name">Ukrainian holidays<small>${holidays.on ? (holidays.text ? 'Shown as day labels' : 'Not loaded') : 'Hidden'}</small></span>
+      <button type="button" class="x toggle" data-holidays aria-label="${holidays.on ? 'Hide' : 'Show'} holidays">${holidays.on ? '×' : '+'}</button></li>`);
+  calList.innerHTML = rows.join('');
 }
+function openCal() { calSheet.elements.url.value = ''; renderCalList(); scrim.hidden = false; calSheet.hidden = false; }
 function closeCal() { calSheet.hidden = true; scrim.hidden = true; }
 $('.cal-btn').addEventListener('click', openCal);
 scrim.addEventListener('click', closeCal);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !calSheet.hidden) closeCal(); });
 calSheet.querySelector('[data-act="close"]').addEventListener('click', closeCal);
+calList.addEventListener('click', async (e) => {
+  const rm = e.target.closest('[data-remove]');
+  if (rm) { cals = cals.filter((c) => c.id !== rm.dataset.remove); saveCals(); apply(); setStatus('Removed from this browser.'); return; }
+  if (e.target.closest('[data-holidays]')) {
+    holidays.on = !holidays.on;
+    if (holidays.on) store.del(HOLIDAYS_OFF_KEY); else store.set(HOLIDAYS_OFF_KEY, '1');
+    if (holidays.on && !holidays.text) await refreshCalendars(); else apply();
+  }
+});
 calSheet.addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = calSheet.elements.url.value.trim().replace(/^webcal:/i, 'https:');
   if (!/^https:\/\//i.test(url)) { setStatus('Paste the https address that ends in .ics.', 'warn'); return; }
-  store.set(ICS_URL_KEY, url);
+  if (cals.some((c) => c.url === url)) { setStatus('That calendar is already connected.', 'warn'); return; }
   setStatus('Loading…');
-  if (await loadCalendar()) { closeCal(); scrollToFocus(true); }
+  const text = await fetchIcs(url);
+  if (!text) { setStatus('Could not download it. Google blocks this from a web page: open the planner through planner/serve.py, or import an .ics file.', 'warn'); return; }
+  const c = { id: newId(), url, name: '', text, at: Date.now() };
+  c.name = nameOf(c);
+  cals.push(c);
+  if (!saveCals()) setStatus('Too big to keep a copy: it will reload from the address each time.', 'warn');
+  else setStatus(`Connected: ${c.name}.`, 'ok');
+  calSheet.elements.url.value = '';
+  apply();
+  scrollToFocus(true);
 });
 const fileIn = calSheet.querySelector('.cal-file');
 calSheet.querySelector('[data-act="file"]').addEventListener('click', () => fileIn.click());
@@ -599,24 +653,17 @@ fileIn.addEventListener('change', async () => {
   if (!file) return;
   const text = await file.text();
   if (!isIcs(text)) { setStatus('That file is not a calendar (.ics).', 'warn'); return; }
-  store.del(ICS_URL_KEY);
-  if (!store.set(ICS_KEY, text)) setStatus('Too big to remember: it will show until you reload.', 'warn');
-  else setStatus('Showing an imported .ics file.', 'ok');
-  setCalendar(text, 'file');
-  closeCal();
-});
-calSheet.querySelector('[data-act="remove"]').addEventListener('click', async () => {
-  store.del(ICS_URL_KEY); store.del(ICS_KEY);
-  calSheet.elements.url.value = '';
-  await loadCalendar();
-  setStatus('Calendar removed from this browser.');
-  calSheet.querySelector('[data-act="remove"]').hidden = !cal.text;
+  const c = { id: newId(), url: '', name: file.name.replace(/\.ics$/i, ''), text, at: Date.now() };
+  cals.push(c);
+  if (!saveCals()) setStatus('Too big to remember: it will show until you reload.', 'warn');
+  else setStatus(`Imported ${nameOf(c)}.`, 'ok');
+  apply();
 });
 
 // ---------- boot ----------
 render();
 requestAnimationFrame(() => scrollToFocus(false));
-loadCalendar().then((ok) => { if (ok) requestAnimationFrame(() => scrollToFocus(false)); });
-// refresh a linked calendar every 5 minutes
-setInterval(() => { if (cal.source !== 'file' && cal.text && sheet.hidden && calSheet.hidden) loadCalendar(); }, 5 * 60_000);
+apply(); // saved copies first, then fresh ones
+refreshCalendars().then(() => { if (cal.personal) requestAnimationFrame(() => scrollToFocus(false)); });
+setInterval(() => { if (cals.some((c) => c.url) && sheet.hidden && calSheet.hidden) refreshCalendars(); }, 5 * 60_000);
 setInterval(() => { if (isToday(selected) && sheet.hidden) render(); }, 60_000);

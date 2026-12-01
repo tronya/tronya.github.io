@@ -89,15 +89,15 @@
 
   <form class="sheet cal-sheet" hidden autocomplete="off">
     <div class="sheet-grab" aria-hidden="true"></div>
-    <h2 class="sheet-title">Your calendar</h2>
-    <p class="hint-text">Paste your calendar's secret iCal address (Google Calendar → Settings → your calendar → <i>Secret address in iCal format</i>). It is kept only in this browser. Its events show read-only on the timeline, and the sample items are hidden.</p>
+    <h2 class="sheet-title">Calendars</h2>
+    <ul class="cal-list"></ul>
+    <p class="hint-text">Add a calendar by its iCal address. For your Google Calendar: Settings → your calendar → <i>Secret address in iCal format</i>. Addresses are kept only in this browser. Events show read-only; once one of your calendars is in, the sample items are hidden.</p>
     <label class="field"><span>iCal address</span><input name="url" type="url" inputmode="url" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
     <p class="cal-status" aria-live="polite"></p>
     <input class="cal-file" type="file" accept=".ics,text/calendar" hidden>
     <div class="sheet-actions">
-      <button type="button" class="btn ghost danger" data-act="remove" hidden>Remove</button>
       <button type="button" class="btn ghost" data-act="file">Import .ics file</button>
-      <button type="submit" class="btn primary">Connect</button>
+      <button type="submit" class="btn primary">Add</button>
     </div>
     <div class="sheet-actions"><button type="button" class="btn ghost" data-act="close" style="margin-left:auto">Close</button></div>
   </form>
