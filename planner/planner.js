@@ -4,6 +4,8 @@
 // locally as ./calendar.ics by serve.py, or imported from a file with the Calendar
 // button. Once a calendar is loaded, the sample items are hidden.
 import { readIcs } from './ics.js';
+// config.js is generated from env variables (serve.py locally, the Pages workflow on deploy)
+const config = await import('../config.js').then((m) => m.default || {}, () => ({}));
 
 const STORE_KEY = 'tronya.planner.v2';
 const ICS_KEY = 'tronya.planner.ics';
@@ -533,7 +535,7 @@ sheet.addEventListener('submit', (e) => {
 // default: the deploy saves them next to the page as holidays.ics.
 const CALS_KEY = 'tronya.planner.calendars';      // [{ id, url?, name, text, at }]
 const HOLIDAYS_OFF_KEY = 'tronya.planner.holidaysOff';
-const HOLIDAYS_URL = 'https://calendar.google.com/calendar/ical/uk.ukrainian%23holiday%40group.v.calendar.google.com/public/basic.ics';
+const HOLIDAYS_URL = config.HOLIDAYS_ICS_URL || '';  // from the HOLIDAYS_ICS_URL env variable
 const store = {
   get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } },
@@ -592,12 +594,12 @@ async function refreshCalendars() {
     try {
       const r = await fetch('holidays.ics');
       const t = r.ok ? await r.text() : '';
-      holidays.text = isIcs(t) ? t : await fetchIcs(HOLIDAYS_URL);
-    } catch { holidays.text = await fetchIcs(HOLIDAYS_URL); }
+      holidays.text = isIcs(t) ? t : HOLIDAYS_URL ? await fetchIcs(HOLIDAYS_URL) : '';
+    } catch { holidays.text = HOLIDAYS_URL ? await fetchIcs(HOLIDAYS_URL) : ''; }
   }
   saveCals();
   apply();
-  if (failed) setStatus('Some calendars could not be refreshed. Google blocks this from a web page: open the planner through planner/serve.py to update them.', 'warn');
+  if (failed) setStatus('Some calendars could not be refreshed. Google blocks this from a web page: open the planner through serve.py to update them.', 'warn');
   return !failed;
 }
 
@@ -635,7 +637,7 @@ calSheet.addEventListener('submit', async (e) => {
   if (cals.some((c) => c.url === url)) { setStatus('That calendar is already connected.', 'warn'); return; }
   setStatus('Loading…');
   const text = await fetchIcs(url);
-  if (!text) { setStatus('Could not download it. Google blocks this from a web page: open the planner through planner/serve.py, or import an .ics file.', 'warn'); return; }
+  if (!text) { setStatus('Could not download it. Google blocks this from a web page: open the planner through serve.py, or import an .ics file.', 'warn'); return; }
   const c = { id: newId(), url, name: '', text, at: Date.now() };
   c.name = nameOf(c);
   cals.push(c);

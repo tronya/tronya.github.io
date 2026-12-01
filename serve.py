@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Local dev server for the planner that also shows your real calendar.
+"""Local dev server for the whole site, configured from .env.
 
-Serves the site root like `python3 -m http.server`, and answers
-/planner/calendar.ics by downloading your calendar's secret iCal address,
-because Google blocks a web page from fetching it directly (CORS).
+Serves the repo root like `python3 -m http.server`, plus:
+  /config.js             built on the fly from .env (see scripts/site_config.py)
+  /planner/calendar.ics  your calendar, downloaded here because Google blocks a
+                         web page from fetching it directly (CORS)
 
-The address normally comes from the page itself (?src=..., saved in the
-browser's localStorage when you press Connect). It can also be set here, in
-planner/.ics-url (gitignored) or the ICS_URL environment variable. Never commit
-the address: anyone with it can read your whole calendar.
+The calendar address comes from the page (?src=..., saved in the browser when you
+press Connect) or from ICS_URL in .env. ICS_URL never goes into config.js.
 
-    python3 planner/serve.py 5182      # then open http://localhost:5182/planner/
+    cp .env.example .env    # fill in your values once
+    python3 serve.py        # then open http://localhost:5180/
 """
 import http.server
 import os
@@ -19,21 +19,16 @@ import time
 import urllib.parse
 import urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
+import site_config  # noqa: E402
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
 CACHE_SECONDS = 300
 _cache = {}  # url -> (fetched_at, body)
 
 
 def ics_url():
-    url = os.environ.get("ICS_URL", "").strip()
-    if not url:
-        try:
-            with open(os.path.join(HERE, ".ics-url")) as f:
-                url = f.read().strip()
-        except FileNotFoundError:
-            pass
-    return url
+    return site_config.get("ICS_URL")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -41,7 +36,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*a, directory=ROOT, **kw)
 
     def do_GET(self):
-        if self.path.split("?")[0] != "/planner/calendar.ics":
+        path = self.path.split("?")[0]
+        if path == "/config.js":
+            body = site_config.config_js().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path != "/planner/calendar.ics":
             return super().do_GET()
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         src = (query.get("src") or [""])[0].strip()
@@ -78,6 +82,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 5182
-    print(f"Planner: http://localhost:{port}/planner/")
+    site_config.load_env()
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else int(site_config.get("PORT") or 5180)
+    missing = [k for k in site_config.PUBLIC if not site_config.get(k)]
+    if missing:
+        print("Not set in .env: " + ", ".join(missing))
+    print(f"Site: http://localhost:{port}/")
     http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
