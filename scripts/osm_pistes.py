@@ -7,7 +7,7 @@ Download the raw data (Overpass, `out tags geom`), then convert it:
       way["aerialway"](S,W,N,E);node["aerialway"="station"](S,W,N,E);way["landuse"="winter_sports"](S,W,N,E););
       out tags geom;'
     curl -s -A "ski-map" https://overpass-api.de/api/interpreter --data-urlencode "data=$QUERY" > raw.json
-    python3 scripts/osm_pistes.py raw.json bukovel/resorts/<id>.geojson
+    python3 scripts/osm_pistes.py raw.json ski-map/resorts/<id>.geojson
 
 Output features carry `kind`: piste, lift, station or area (landuse=winter_sports outline).
 Data © OpenStreetMap contributors, ODbL.

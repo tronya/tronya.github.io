@@ -31,7 +31,7 @@ jobs:
         env:
           MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
         run: |
-          [ -n "$MAPBOX_TOKEN" ] || echo "::warning::MAPBOX_TOKEN secret is not set; /bukovel/ will show no map"
+          [ -n "$MAPBOX_TOKEN" ] || echo "::warning::MAPBOX_TOKEN secret is not set; /ski-map/ will show no map"
           python3 scripts/site_config.py > config.js
 
       - name: Remove repo-only files
