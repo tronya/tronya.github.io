@@ -284,6 +284,7 @@ function addLayers() {
   map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7, 'circle-color': ['match', ['get', 'end'], 'from', '#46d3ff', '#ffffff'], 'circle-stroke-color': '#05202b', 'circle-stroke-width': 2.5, 'circle-pitch-alignment': 'map' } });
   map.on('click', routeClick);
   ready = true;
+  nightShown = null; // the layers are new, so apply the lighting to them even if it hasn't changed
   applyLight();
 }
 
