@@ -85,7 +85,4 @@ button { font: inherit; color: inherit; }
   .brand { right: 16px; }
   .resorts { top: 84px; left: 16px; right: 16px; transform: none; }
   .resorts button { flex: 1; padding: 9px 6px; }
-  .volume { right: 76px; padding: 12px 14px 10px; }
-  .big { font-size: 30px; }
-  .volume canvas { height: 64px; }
 }

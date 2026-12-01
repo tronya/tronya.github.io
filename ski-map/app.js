@@ -1,5 +1,5 @@
 // Ski map (Bukovel, Drahobrat, GORO): real pistes and lifts from OpenStreetMap (pistes.geojson, ODbL) on a 3D
-// Mapbox map, with simulated lift queues, wind and skier counts on top.
+// Mapbox map, with simulated lift status (wind holds, queues) in the lift popups.
 
 // Mapbox token comes from MAPBOX_TOKEN: the Actions secret on deploy, .env locally (via serve.py).
 const config = await import('../config.js').then((m) => m.default || {}, () => ({}));
