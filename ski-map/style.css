@@ -38,11 +38,11 @@ button { font: inherit; color: inherit; }
 .brand .title .name { color: var(--fg); font-weight: 500; }
 
 /* Resort switcher */
-.resorts { top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; padding: 5px; border-radius: 16px; }
+.resorts { top: 16px; right: 16px; display: flex; gap: 2px; padding: 5px; border-radius: 16px; }
 .resorts button { border: 0; background: none; padding: 8px 14px; border-radius: 11px; cursor: pointer; color: var(--muted); font-weight: 500; white-space: nowrap; }
 .resorts button:hover { color: var(--fg); }
 .resorts button[aria-selected="true"] { background: var(--fg); color: #111; }
-.brand .sub { color: var(--muted); font-size: 11.5px; display: flex; align-items: center; gap: 5px; }
+.brand .sub { color: var(--muted); font-size: 11.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(143,209,139,.6); animation: ping 1.8s infinite; }
 @keyframes ping { 70% { box-shadow: 0 0 0 7px rgba(143,209,139,0); } 100% { box-shadow: 0 0 0 0 rgba(143,209,139,0); } }
 
@@ -63,6 +63,14 @@ button { font: inherit; color: inherit; }
 .ctrls button:hover { background: var(--glass-hi); color: var(--fg); }
 .ctrls button[aria-pressed="true"] { color: var(--fg); background: var(--glass-hi); }
 
+/* Snow button: a small "A" while it follows the weather */
+.ctrls button[data-act="snow"] { position: relative; }
+.ctrls button[data-mode="auto"]::after { content: "A"; position: absolute; right: 5px; bottom: 4px; font-size: 8px; font-weight: 600; color: var(--muted); }
+/* Mapbox's own geolocate button stays hidden; ours in .ctrls drives it */
+.mapboxgl-ctrl-top-left .mapboxgl-ctrl-geolocate { display: none; }
+.mapboxgl-ctrl-top-left .mapboxgl-ctrl-group { display: none; }
+.pop .prof { display: block; width: 100%; height: 54px; margin: 8px 0 4px; }
+
 /* Map markers */
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -80,9 +88,13 @@ button { font: inherit; color: inherit; }
 .fail[hidden] { display: none; }
 
 /* Narrow screens: keep the map visible */
+@media (max-width: 400px) {
+  .brand .sub .wx-base { display: none; }
+}
 @media (max-width: 720px) {
   .lines { display: none; }
   .brand { right: 16px; }
-  .resorts { top: 84px; left: 16px; right: 16px; transform: none; }
+  .resorts { top: 84px; left: 16px; right: 16px; }
   .resorts button { flex: 1; padding: 9px 6px; }
+  .brand .sub .lv, .brand .sub .rn { display: none; }
 }

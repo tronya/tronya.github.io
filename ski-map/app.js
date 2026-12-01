@@ -107,7 +107,7 @@ function setupMap() {
   styleReady = true;
   map.setTerrain({ source: 'dem', exaggeration: 1.45 });
   map.setFog({ range: [1, 9], color: '#1a1c1f', 'high-color': '#24272c', 'horizon-blend': 0.12, 'space-color': '#0d0e0f', 'star-intensity': 0 });
-  setSnow(snowOn);
+  applySnow();
   if (!data) return; // the data load below adds the layers once it arrives
   addLayers();
   applyFilter();
@@ -212,11 +212,12 @@ function addLayers() {
       <div class="lns"><i style="background:${p.color}">${DIFF[p.diff].label}</i></div>
       <div class="row">Status <b class="${p.open === 'false' || p.open === false ? 'bad' : ''}">${p.open === false || p.open === 'false' ? 'closed' : 'open'}</b></div>
       ${p.grooming ? `<div class="row">Grooming <b>${p.grooming}</b></div>` : ''}
-      <div class="row">Segment length <b>${len} m</b></div>`);
+      <div class="row">Segment length <b>${len} m</b></div>
+      ${profileHTML(profile(e.features[0].geometry.coordinates), p.diff === 'advanced' ? '#f2f2ee' : p.color)}`);
   });
   map.on('click', 'bk-lift', (e) => {
     const l = lifts.find((x) => String(x.key) === String(e.features[0].properties.key));
-    if (l) popup(e.lngLat, liftPopup(l));
+    if (l) popup(e.lngLat, liftPopup(l) + profileHTML(profile(l.geo.path), LIFT_COLOR));
   });
   for (const id of ['bk-piste', 'bk-lift']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
@@ -251,6 +252,8 @@ function applyFilter() {
 }
 
 function step() {
+  // Simulated wind at the lift tops leans toward the real wind (stronger up high).
+  if (weather) for (const l of lifts) l.wind += (weather.wind * 1.4 - l.wind) * 0.05;
   for (const l of lifts) {
     const limit = WIND_LIMIT[l.type] || 99;
     l.wind = clamp(l.wind + rand(-0.8, 0.85), 2, 22);
@@ -272,20 +275,132 @@ $('[data-lines]').addEventListener('click', (e) => {
 
 
 
+/* ---------- weather (Open-Meteo, no key) ---------- */
+// Current conditions at the resort. Snow falls on the map when it really snows there ("auto"),
+// and the ❄ button cycles auto → always → off (remembered per browser).
+const SNOW_CODES = { 71: 0.45, 73: 0.7, 75: 1, 77: 0.35, 85: 0.6, 86: 1 }; // WMO code → how hard it snows
+const WX_ICON = (c) => (c in SNOW_CODES ? '❄' : c >= 95 ? '⛈' : c >= 51 && c <= 67 ? '🌧' : c >= 80 ? '🌦' : c >= 45 && c <= 48 ? '🌫' : c >= 2 ? '☁' : c === 1 ? '🌤' : '☀');
+let weather = null; // { temp, code, wind, windDir, snowDepth, fresh, is_day }
+const wxCache = {};
+async function loadWeather(r = resort) {
+  const at = wxCache[r.id];
+  if (at && Date.now() - at.t < 10 * 60e3) return at.w;
+  const [lng, lat] = (r.view || VIEW).center;
+  const q = new URLSearchParams({
+    latitude: lat.toFixed(3), longitude: lng.toFixed(3), timezone: 'Europe/Kyiv', wind_speed_unit: 'ms', past_days: '1', forecast_days: '1',
+    current: 'temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,snowfall,snow_depth,is_day',
+    daily: 'snowfall_sum',
+  });
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`);
+  if (!res.ok) throw new Error(`weather: HTTP ${res.status}`);
+  const j = await res.json();
+  const c = j.current;
+  const w = {
+    temp: c.temperature_2m, code: c.weather_code, wind: c.wind_speed_10m, windDir: c.wind_direction_10m,
+    snowfall: c.snowfall, snowDepth: c.snow_depth, isDay: c.is_day === 1,
+    fresh: (j.daily?.snowfall_sum || []).reduce((a, b) => a + (b || 0), 0), // cm, yesterday + today
+  };
+  wxCache[r.id] = { t: Date.now(), w };
+  return w;
+}
+function renderWeather() {
+  const el = $('[data-weather]');
+  if (!weather) { el.innerHTML = ''; return; }
+  const w = weather;
+  const parts = [`<span>· ${WX_ICON(w.code)} ${Math.round(w.temp)}°</span>`, `<span>· ${w.wind.toFixed(0)} m/s</span>`];
+  if (w.snowDepth) parts.push(`<span class="wx-base">· ${Math.round(w.snowDepth * 100)} cm base</span>`);
+  if (w.fresh >= 0.5) parts.push(`<span>· +${Math.round(w.fresh)} cm new</span>`);
+  el.innerHTML = parts.join(' ');
+  el.title = 'Weather now at the resort (Open-Meteo)';
+}
+async function refreshWeather() {
+  const r = resort;
+  try {
+    const w = await loadWeather(r);
+    if (r !== resort) return;
+    weather = w;
+  } catch { weather = null; }
+  renderWeather();
+  applySnow();
+}
+
 /* ---------- snow ---------- */
-// Mapbox GL JS falling snow (experimental API since v3.9). On by default, remembered per browser.
-const SNOW = {
-  density: 0.85, intensity: 1, 'flake-size': 0.8, direction: [0, 50],
-  color: '#ffffff', opacity: 0.95, 'center-thinning': 0.3,
-  vignette: 0.25, 'vignette-color': '#9fb0c2',
-};
-let snowOn = true;
-try { snowOn = localStorage.getItem('ski-map:snow') !== 'off'; } catch {}
-function setSnow(on) {
-  snowOn = on;
-  document.querySelector('[data-act="snow"]')?.setAttribute('aria-pressed', String(on));
-  try { localStorage.setItem('ski-map:snow', on ? 'on' : 'off'); } catch {}
-  if (map?.setSnow && styleReady) map.setSnow(on ? SNOW : null);
+// Mapbox GL JS falling snow (experimental API since v3.9).
+const snowing = () => (weather ? SNOW_CODES[weather.code] || (weather.snowfall > 0 ? 0.4 : 0) : 0);
+function snowSpec(k) {
+  // Flakes drift with the real wind: azimuth is where the wind blows to, tilt grows with speed.
+  const wind = weather?.wind ?? 3, dir = weather ? (weather.windDir + 180) % 360 : 0;
+  return {
+    density: 0.35 + 0.5 * k, intensity: 0.6 + 0.4 * k, 'flake-size': 0.8, direction: [dir, clamp(20 + wind * 4, 20, 75)],
+    color: '#ffffff', opacity: 0.95, 'center-thinning': 0.3,
+    vignette: 0.1 + 0.2 * k, 'vignette-color': '#9fb0c2',
+  };
+}
+const SNOW_MODES = ['auto', 'on', 'off'];
+let snowMode = 'auto';
+try { const m = localStorage.getItem('ski-map:snow'); if (SNOW_MODES.includes(m)) snowMode = m; } catch {}
+function applySnow() {
+  const k = snowMode === 'on' ? Math.max(snowing(), 0.7) : snowMode === 'off' ? 0 : snowing();
+  const b = document.querySelector('[data-act="snow"]');
+  if (b) {
+    b.setAttribute('aria-pressed', String(k > 0));
+    b.dataset.mode = snowMode;
+    b.title = snowMode === 'auto' ? `Snow: follows the weather (${k > 0 ? 'snowing now' : 'not snowing now'})` : snowMode === 'on' ? 'Snow: always on' : 'Snow: off';
+  }
+  if (map?.setSnow && styleReady) map.setSnow(k > 0 ? snowSpec(k) : null);
+}
+function setSnowMode(m) {
+  snowMode = m;
+  try { localStorage.setItem('ski-map:snow', m); } catch {}
+  applySnow();
+}
+
+/* ---------- where am I ---------- */
+let geo = null;
+function locate() {
+  if (!map) return;
+  if (!geo) {
+    geo = new mapboxgl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true, fitBoundsOptions: { maxZoom: 15.5 } });
+    map.addControl(geo, 'top-left'); // its own button stays hidden; ours in .ctrls drives it
+    const btn = $('[data-act="locate"]');
+    geo.on('trackuserlocationstart', () => btn.setAttribute('aria-pressed', 'true'));
+    geo.on('trackuserlocationend', () => btn.setAttribute('aria-pressed', 'false'));
+    geo.on('error', (e) => { btn.setAttribute('aria-pressed', 'false'); btn.title = e.code === 1 ? 'Location permission denied' : 'Location unavailable'; });
+    map.once('idle', () => geo.trigger());
+    map.triggerRepaint();
+    return;
+  }
+  geo.trigger();
+}
+
+/* ---------- elevation profile ---------- */
+// Samples the 3D terrain along a line. Returns null until the terrain tiles there have loaded.
+function profile(coords) {
+  if (!map?.getTerrain()) return null;
+  const l = measure(coords);
+  const n = clamp(Math.round(l.length / 15), 8, 120);
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const d = (i / n) * l.length;
+    const e = map.queryTerrainElevation(pointAt(l, d), { exaggerated: false });
+    if (e == null) return null;
+    pts.push([d, e]);
+  }
+  return { pts, length: l.length };
+}
+function profileHTML(pr, color) {
+  if (!pr) return '<div class="row">Elevation <b>zoom in to load</b></div>';
+  const es = pr.pts.map((p) => p[1]);
+  const lo = Math.min(...es), hi = Math.max(...es), first = es[0], lastE = es[es.length - 1];
+  const W = 220, H = 54, span = Math.max(hi - lo, 10);
+  const xy = pr.pts.map(([d, e]) => `${((d / pr.length) * W).toFixed(1)},${(H - 4 - ((e - lo) / span) * (H - 10)).toFixed(1)}`);
+  const drop = Math.abs(first - lastE);
+  const grade = pr.length ? Math.round((drop / pr.length) * 100) : 0;
+  return `<svg class="prof" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Elevation profile">
+      <polygon points="0,${H} ${xy.join(' ')} ${W},${H}" fill="${color}" opacity=".18"/>
+      <polyline points="${xy.join(' ')}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="row">Top / bottom <b>${Math.round(hi)} / ${Math.round(lo)} m</b></div>
+    <div class="row">Vertical <b>${Math.round(drop)} m · ${grade}% avg</b></div>`;
 }
 
 /* ---------- controls ---------- */
@@ -299,7 +414,9 @@ $('.ctrls').addEventListener('click', (e) => {
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.45 } : null);
     map.easeTo({ pitch: on ? VIEW.pitch : 0, duration: 900 });
   } else if (b.dataset.act === 'snow') {
-    setSnow(!snowOn);
+    setSnowMode(SNOW_MODES[(SNOW_MODES.indexOf(snowMode) + 1) % SNOW_MODES.length]);
+  } else if (b.dataset.act === 'locate') {
+    locate();
   } else if (b.dataset.act === 'spin') {
     spin = !spin;
     b.setAttribute('aria-pressed', String(spin));
@@ -361,10 +478,13 @@ async function switchResort(id) {
   }
   map?.flyTo({ ...VIEW, duration: 2200, essential: true });
   tick();
+  refreshWeather();
 }
 const showLoadError = (err) => ($('[data-lines]').innerHTML = `<span class="l" style="padding:8px 10px">Could not load pistes: ${err.message}</span>`);
 
+setInterval(refreshWeather, 10 * 60e3);
 load().then(() => {
+  refreshWeather();
   renderLegend();
   if (map && resort.view !== VIEW) map.jumpTo(VIEW);
   if (styleReady) { addLayers(); applyFilter(); }
