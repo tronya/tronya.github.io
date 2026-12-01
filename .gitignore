@@ -14,7 +14,6 @@ config.js
 
 # Planner: your private calendar stays on your machine
 planner/calendar.ics
-planner/holidays.ics
 
 # Python
 __pycache__/

@@ -5,7 +5,7 @@ Locally they are read from `.env` in the repo root (gitignored; copy `.env.examp
 On GitHub they come from Actions secrets and variables (see .github/workflows/pages.yml).
 
 Only the names in PUBLIC are written into config.js, which every visitor can read.
-Everything else in .env (for example ICS_URL, your private calendar) stays on your machine.
+Everything else in .env stays on your machine.
 
     python3 scripts/site_config.py > config.js   # what the deploy does
 """
@@ -15,7 +15,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Values the pages need in the browser. Add a name here to expose it as config.<NAME>.
-PUBLIC = ["MAPBOX_TOKEN", "HOLIDAYS_ICS_URL"]
+PUBLIC = ["MAPBOX_TOKEN"]
 
 
 def load_env(path=os.path.join(ROOT, ".env")):

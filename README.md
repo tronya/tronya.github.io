@@ -7,14 +7,13 @@ Games live in their own repositories with GitHub Pages enabled and are served at
 
 ## Settings (env variables)
 
-No tokens or addresses live in the code. Pages read them from `config.js`, which is
-generated from environment variables and never committed.
+No tokens live in the code. Pages read them from `config.js`, which is generated from
+environment variables and never committed. Calendar addresses for `/planner/` are not
+settings: you add them on the page (Calendar button), and they stay in that browser.
 
 | Name | Used by | Locally (`.env`) | GitHub (Settings → Secrets and variables → Actions) |
 |---|---|---|---|
 | `MAPBOX_TOKEN` | `/bukovel/` | yes | **Secret** |
-| `HOLIDAYS_ICS_URL` | `/planner/` holidays | yes | **Variable** |
-| `ICS_URL` | `/planner/` your calendar | yes, local only | never |
 | `PORT` | `serve.py` | optional (5180) | no |
 
 Locally: `cp .env.example .env`, fill it in, run `python3 serve.py` and open http://localhost:5180/

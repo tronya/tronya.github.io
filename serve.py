@@ -6,8 +6,8 @@ Serves the repo root like `python3 -m http.server`, plus:
   /planner/calendar.ics  your calendar, downloaded here because Google blocks a
                          web page from fetching it directly (CORS)
 
-The calendar address comes from the page (?src=..., saved in the browser when you
-press Connect) or from ICS_URL in .env. ICS_URL never goes into config.js.
+Calendar addresses are entered on the page and kept in that browser (localStorage);
+the page passes one as ?src=... and this server downloads it. Nothing is stored here.
 
     cp .env.example .env    # fill in your values once
     python3 serve.py        # then open http://localhost:5180/
@@ -25,10 +25,6 @@ import site_config  # noqa: E402
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CACHE_SECONDS = 300
 _cache = {}  # url -> (fetched_at, body)
-
-
-def ics_url():
-    return site_config.get("ICS_URL")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -52,9 +48,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if src and not src.startswith("https://"):
             self.send_error(400, "Only https calendar addresses")
             return
-        url = src or ics_url()
+        url = src
         if not url:
-            self.send_error(404, "No calendar address")
+            self.send_error(400, "No calendar address (?src=...)")
             return
         at, body = _cache.get(url, (0.0, b""))
         try:

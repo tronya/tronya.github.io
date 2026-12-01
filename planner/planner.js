@@ -4,8 +4,6 @@
 // locally as ./calendar.ics by serve.py, or imported from a file with the Calendar
 // button. Once a calendar is loaded, the sample items are hidden.
 import { readIcs } from './ics.js';
-// config.js is generated from env variables (serve.py locally, the Pages workflow on deploy)
-const config = await import('../config.js').then((m) => m.default || {}, () => ({}));
 
 const STORE_KEY = 'tronya.planner.v2';
 const ICS_KEY = 'tronya.planner.ics';
@@ -127,7 +125,7 @@ function itemsOf(date) {
 const isToday = (d) => keyOf(d) === keyOf(new Date());
 
 // ---------- calendar (.ics) ----------
-// texts: every loaded calendar; personal: true when one of them is yours (not only holidays)
+// texts: every loaded calendar; personal: true when any is loaded (hides the samples)
 const cal = { texts: [], personal: false, byDay: new Map(), allDay: new Map(), from: 0, to: 0 };
 function buildCalendar(around) {
   cal.byDay.clear(); cal.allDay.clear();
@@ -531,11 +529,9 @@ sheet.addEventListener('submit', (e) => {
 // ---------- calendar settings ----------
 // Calendar addresses live only in this browser (localStorage), together with the last
 // good copy of each. Google doesn't let a web page download a calendar (CORS), so the
-// page asks the local server (serve.py) to fetch it. Ukrainian public holidays are on by
-// default: the deploy saves them next to the page as holidays.ics.
+// page asks the local server (serve.py) to fetch it. Every address is added by the user
+// in the Calendar sheet; none is built into the code.
 const CALS_KEY = 'tronya.planner.calendars';      // [{ id, url?, name, text, at }]
-const HOLIDAYS_OFF_KEY = 'tronya.planner.holidaysOff';
-const HOLIDAYS_URL = config.HOLIDAYS_ICS_URL || '';  // from the HOLIDAYS_ICS_URL env variable
 const store = {
   get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } },
@@ -549,9 +545,8 @@ try { cals = JSON.parse(store.get(CALS_KEY) || '[]'); } catch { cals = []; }
 {
   const oldUrl = store.get('tronya.planner.icsUrl'), oldText = store.get(ICS_KEY);
   if (!cals.length && (oldUrl || oldText)) cals.push({ id: newId(), url: oldUrl, name: '', text: oldText, at: 0 });
-  store.del('tronya.planner.icsUrl'); store.del(ICS_KEY);
+  store.del('tronya.planner.icsUrl'); store.del(ICS_KEY); store.del('tronya.planner.holidaysOff');
 }
-let holidays = { text: '', on: store.get(HOLIDAYS_OFF_KEY) !== '1' };
 
 function saveCals() {
   if (store.set(CALS_KEY, JSON.stringify(cals))) return true;
@@ -580,7 +575,7 @@ async function fetchIcs(url) {
 function setStatus(msg, kind = '') { calStatus.textContent = msg; calStatus.dataset.kind = kind; }
 function apply() {
   const texts = cals.map((c) => c.text).filter(Boolean);
-  setCalendars(holidays.on && holidays.text ? [...texts, holidays.text] : texts, texts.length > 0);
+  setCalendars(texts, texts.length > 0);
   renderCalList();
 }
 
@@ -590,13 +585,6 @@ async function refreshCalendars() {
     const t = await fetchIcs(c.url);
     if (t) { c.text = t; c.at = Date.now(); c.name = nameOf(c, t); c.error = false; } else { failed++; c.error = true; }
   }));
-  if (holidays.on && !holidays.text) {
-    try {
-      const r = await fetch('holidays.ics');
-      const t = r.ok ? await r.text() : '';
-      holidays.text = isIcs(t) ? t : HOLIDAYS_URL ? await fetchIcs(HOLIDAYS_URL) : '';
-    } catch { holidays.text = HOLIDAYS_URL ? await fetchIcs(HOLIDAYS_URL) : ''; }
-  }
   saveCals();
   apply();
   if (failed) setStatus('Some calendars could not be refreshed. Google blocks this from a web page: open the planner through serve.py to update them.', 'warn');
@@ -609,10 +597,6 @@ function renderCalList() {
     <li><span class="dot${c.text ? '' : ' off'}"></span>
       <span class="cal-name">${esc(nameOf(c))}<small>${c.url ? (c.error && !c.text ? 'Not loaded yet' : c.at ? `Updated ${new Date(c.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Saved copy') : 'Imported file'}</small></span>
       <button type="button" class="x" data-remove="${c.id}" aria-label="Remove ${esc(nameOf(c))}">×</button></li>`);
-  rows.push(`
-    <li><span class="dot hol${holidays.on && holidays.text ? '' : ' off'}"></span>
-      <span class="cal-name">Ukrainian holidays<small>${holidays.on ? (holidays.text ? 'Shown as day labels' : 'Not loaded') : 'Hidden'}</small></span>
-      <button type="button" class="x toggle" data-holidays aria-label="${holidays.on ? 'Hide' : 'Show'} holidays">${holidays.on ? '×' : '+'}</button></li>`);
   calList.innerHTML = rows.join('');
 }
 function openCal() { calSheet.elements.url.value = ''; renderCalList(); scrim.hidden = false; calSheet.hidden = false; }
@@ -621,14 +605,9 @@ $('.cal-btn').addEventListener('click', openCal);
 scrim.addEventListener('click', closeCal);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !calSheet.hidden) closeCal(); });
 calSheet.querySelector('[data-act="close"]').addEventListener('click', closeCal);
-calList.addEventListener('click', async (e) => {
+calList.addEventListener('click', (e) => {
   const rm = e.target.closest('[data-remove]');
   if (rm) { cals = cals.filter((c) => c.id !== rm.dataset.remove); saveCals(); apply(); setStatus('Removed from this browser.'); return; }
-  if (e.target.closest('[data-holidays]')) {
-    holidays.on = !holidays.on;
-    if (holidays.on) store.del(HOLIDAYS_OFF_KEY); else store.set(HOLIDAYS_OFF_KEY, '1');
-    if (holidays.on && !holidays.text) await refreshCalendars(); else apply();
-  }
 });
 calSheet.addEventListener('submit', async (e) => {
   e.preventDefault();
