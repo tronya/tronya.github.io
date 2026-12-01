@@ -28,6 +28,8 @@ def line(geom):
 
 def piste_props(t, osm_id):
     p = {"kind": "piste", "osm_id": osm_id, "piste_type": t.get("piste:type")}
+    if t.get("piste:lit") == "yes" or t.get("lit") == "yes":
+        p["lit"] = True
     for k_out, k_in in (("difficulty", "piste:difficulty"), ("grooming", "piste:grooming"),
                         ("name", "piste:name"), ("name", "name"), ("ref", "piste:ref"), ("ref", "ref")):
         if t.get(k_in) and k_out not in p:
