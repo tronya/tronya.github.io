@@ -244,8 +244,9 @@ function addLayers() {
   map.addSource('cables', { type: 'geojson', data: cables3d, lineMetrics: true });
   map.addSource('chairs-3d', { type: 'geojson', data: empty() });
   map.addLayer({ id: 'cable', type: 'line', source: 'cables', minzoom: 13, layout: { 'line-elevation-reference': 'ground', 'line-z-offset': ['-', ['get', 'h'], ['*', 4, ['get', 'sag'], ['line-progress'], ['-', 1, ['line-progress']]]], 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#cfcfca', 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.5, 15, 1.2, 18, 2.5], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.9] } });
-  map.addLayer({ id: 'pylon-3d', type: 'fill-extrusion', source: 'lift-3d', minzoom: 13, filter: ['!', ['has', 'part']], paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } });
-  map.addLayer({ id: 'lamp-3d', type: 'fill-extrusion', source: 'lift-3d', minzoom: 13, filter: ['has', 'part'], paint: { 'fill-extrusion-color': ['match', ['get', 'part'], 'head', '#bdbdb8', '#5b5f66'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } });
+  map.addLayer({ id: 'pylon-3d', type: 'fill-extrusion', source: 'lift-3d', minzoom: 13, filter: ['all', ['!', ['has', 'part']], ['==', ['geometry-type'], 'Polygon']], paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } });
+  map.addLayer({ id: 'lamp-glow', type: 'circle', source: 'lift-3d', minzoom: 13, filter: ['==', ['get', 'part'], 'light'], layout: { visibility: 'none' }, paint: { 'circle-color': '#ffc85a', 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 13, 3, 17, 48, 19, 190], 'circle-blur': 1, 'circle-opacity': 0.4, 'circle-pitch-alignment': 'map' } });
+  map.addLayer({ id: 'lamp-3d', type: 'fill-extrusion', source: 'lift-3d', minzoom: 13, filter: ['all', ['has', 'part'], ['==', ['geometry-type'], 'Polygon']], paint: { 'fill-extrusion-color': ['match', ['get', 'part'], 'head', '#6b6f75', '#5b5f66'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } });
   map.addLayer({ id: 'chair-3d', type: 'fill-extrusion', source: 'chairs-3d', minzoom: 14, paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } });
 
   // One tap handler: of the runs and lifts near the tap, open the one whose line is closest.
@@ -522,7 +523,8 @@ function applyLight() {
   map.setLayoutProperty('bk-piste-lit', 'visibility', night ? 'visible' : 'none');
   map.setPaintProperty('bk-piste', 'line-opacity', night ? ['case', ['==', ['get', 'lit'], true], 1, 0.4] : ['case', ['get', 'open'], 0.95, 0.35]);
   map.setPaintProperty('bk-piste-glow', 'line-opacity', night ? 0.08 : 0.22);
-  map.setPaintProperty('lamp-3d', 'fill-extrusion-color', ['match', ['get', 'part'], 'head', night ? '#ffd27a' : '#bdbdb8', '#5b5f66']);
+  map.setPaintProperty('lamp-3d', 'fill-extrusion-color', ['match', ['get', 'part'], 'head', night ? '#ffe3a1' : '#6b6f75', '#5b5f66']);
+  map.setLayoutProperty('lamp-glow', 'visibility', night ? 'visible' : 'none');
   renderLegend();
 }
 function setLightMode(m) {

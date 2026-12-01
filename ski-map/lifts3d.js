@@ -8,7 +8,7 @@ const M_PER_DEG = 111320;
 export const LIFT_3D = {
   gondola: { h: 18, gap: 220, cabin: [2.4, 2.4, 2.6], color: '#d9d9d4' },
   mixed_lift: { h: 15, gap: 180, cabin: [2.2, 2.2, 2.4], color: '#d9d9d4' },
-  chair_lift: { h: 11, gap: 120, cabin: [1.0, 2.6, 1.2], color: '#3a3d42' },
+  chair_lift: { h: 11, gap: 120, cabin: [1.2, 2.6, 1.3], color: '#e8e4d8' },
   drag_lift: { h: 6, gap: 90, cabin: null },
   't-bar': { h: 6, gap: 90, cabin: null },
   platter: { h: 5, gap: 80, cabin: null },
@@ -96,7 +96,8 @@ export function lampParts(features) {
         const t = d / len, c = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         const side = offset(c, -u[1] * 14, u[0] * 14);
         out.push(box(side, u, 0.35, 0.35, { base: 0, height: 9, part: 'pole' }));
-        out.push(box(side, u, 1.4, 1.4, { base: 8.6, height: 9.3, part: 'head' }));
+        out.push(box(side, u, 0.9, 0.6, { base: 8.7, height: 9.2, part: 'head' }));
+        out.push({ type: 'Feature', properties: { part: 'light' }, geometry: { type: 'Point', coordinates: side } }); // pool of light on the snow
       }
       next = d - len;
     }
