@@ -7,7 +7,7 @@ const RANK = { novice: 0, easy: 1, intermediate: 2, advanced: 3, expert: 3 };
 const SKI_SPEED = { novice: 4, easy: 6, intermediate: 8, advanced: 9, expert: 9, freeride: 6 }; // m/s, average incl. turns
 const LIFT_SPEED = { gondola: 5, chair_lift: 4.5, mixed_lift: 5, drag_lift: 3, 't-bar': 3, platter: 3, magic_carpet: 1, rope_tow: 2 };
 const LIFT_WAIT = 180; // s, average queue
-const WALK = { radius: 60, speed: 0.8, penalty: 20 }; // m, m/s, s per walk
+const WALK = { radius: 60, speed: 0.4, penalty: 90 }; // m, m/s (slow: often uphill in boots), s per walk
 
 function dist(a, b) {
   const kx = Math.cos((a[1] * Math.PI) / 180);
@@ -18,10 +18,12 @@ export function buildGraph(data) {
   const nodes = []; // [lng, lat]
   const index = new Map(); // rounded coordinate -> node id
   const edges = []; // per node: [{ to, cost, len, kind, ref }]
-  const idOf = (c) => {
+  const owner = []; // node id -> Set of item refs that pass through it
+  const idOf = (c, ref) => {
     const k = `${c[0].toFixed(5)},${c[1].toFixed(5)}`;
     let id = index.get(k);
-    if (id === undefined) { id = nodes.length; nodes.push(c); edges.push([]); index.set(k, id); }
+    if (id === undefined) { id = nodes.length; nodes.push(c); edges.push([]); owner.push(new Set()); index.set(k, id); }
+    owner[id].add(ref);
     return id;
   };
   const items = []; // the runs and lifts, for step names
@@ -34,7 +36,7 @@ export function buildGraph(data) {
       const ref = items.push(item) - 1;
       const speed = SKI_SPEED[item.diff] || 6;
       for (let i = 1; i < cs.length; i++) {
-        const a = idOf(cs[i - 1]), b = idOf(cs[i]), len = dist(cs[i - 1], cs[i]);
+        const a = idOf(cs[i - 1], ref), b = idOf(cs[i], ref), len = dist(cs[i - 1], cs[i]);
         edges[a].push({ to: b, cost: len / speed, len, kind: 'piste', ref });
       }
     } else if (p.kind === 'lift' && cs.length >= 2) {
@@ -43,7 +45,7 @@ export function buildGraph(data) {
       const ref = items.push(item) - 1;
       let len = 0;
       for (let i = 1; i < cs.length; i++) len += dist(cs[i - 1], cs[i]);
-      const a = idOf(cs[0]), b = idOf(cs[cs.length - 1]);
+      const a = idOf(cs[0], ref), b = idOf(cs[cs.length - 1], ref);
       edges[a].push({ to: b, cost: LIFT_WAIT + len / (LIFT_SPEED[type] || 4), len, kind: 'lift', ref });
     }
   }
@@ -58,7 +60,8 @@ export function buildGraph(data) {
     const gx = Math.floor(c[0] / cell), gy = Math.floor(c[1] / cell);
     for (let dx = -2; dx <= 2; dx++) for (let dy = -1; dy <= 1; dy++) {
       for (const j of grid.get(`${gx + dx},${gy + dy}`) || []) {
-        if (j === i) continue;
+        // Walk only to a different run or lift, never back up along the same one.
+        if (j === i || [...owner[i]].some((r) => owner[j].has(r))) continue;
         const d = dist(c, nodes[j]);
         if (d <= WALK.radius) edges[i].push({ to: j, cost: WALK.penalty + d / WALK.speed, len: d, kind: 'walk' });
       }

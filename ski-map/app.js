@@ -446,10 +446,10 @@ function profile(coords) {
 function profileHTML(pr, color) {
   if (!pr) return '<div class="row">Elevation <b>zoom in to load</b></div>';
   const es = pr.pts.map((p) => p[1]);
-  const lo = Math.min(...es), hi = Math.max(...es), first = es[0], lastE = es[es.length - 1];
+  const lo = Math.min(...es), hi = Math.max(...es);
   const W = 220, H = 54, span = Math.max(hi - lo, 10);
   const xy = pr.pts.map(([d, e]) => `${((d / pr.length) * W).toFixed(1)},${(H - 4 - ((e - lo) / span) * (H - 10)).toFixed(1)}`);
-  const drop = Math.abs(first - lastE);
+  const drop = hi - lo;
   const grade = pr.length ? Math.round((drop / pr.length) * 100) : 0;
   return `<svg class="prof" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Elevation profile">
       <polygon points="0,${H} ${xy.join(' ')} ${W},${H}" fill="${color}" opacity=".18"/>
@@ -575,6 +575,7 @@ function planRoute() {
   drawRoute(r);
   if (!r) { routeUI(`No connected way there on ${DIFF[rDiff].label.toLowerCase()} runs or easier. Try a harder level or another point. OpenStreetMap may be missing a link.`); return; }
   const lifts = r.steps.filter((s) => s.kind === 'lift').length;
+  const walk = r.steps.filter((s) => s.kind === 'walk').reduce((a, s) => a + s.len, 0);
   const rows = r.steps.map((s) => {
     const it = s.item;
     if (s.kind === 'walk') return `<li><span class="ic">🚶</span><span class="nm">Walk</span><span class="mt">${meters(s.len)}</span></li>`;
@@ -582,7 +583,7 @@ function planRoute() {
     const d = DIFF[it.diff] ? it.diff : 'other';
     return `<li><span class="ic sw" style="border-color:${DIFF[d === 'expert' ? 'advanced' : d].color}"></span><span class="nm">${it.name || `${DIFF[d].label} run`}</span><span class="mt">${meters(s.len)}</span></li>`;
   }).join('');
-  routeUI(`<b>${mins(r.time)}</b> · ${meters(r.len)} · ${lifts} ${lifts === 1 ? 'lift' : 'lifts'} <span class="dim">(incl. ~3 min queue per lift)</span>`, `<ol>${rows}</ol>`);
+  routeUI(`<b>${mins(r.time)}</b> · ${meters(r.len)} · ${lifts} ${lifts === 1 ? 'lift' : 'lifts'} <span class="dim">(incl. ~3 min queue per lift)</span>${walk > 250 ? `<br><span class="warn">Includes ${meters(walk)} on foot. A harder level may find a lift instead.</span>` : ''}`, `<ol>${rows}</ol>`);
 }
 routeEl.addEventListener('click', (e) => {
   const b = e.target.closest('button');
