@@ -1,5 +1,5 @@
 // Bukovel ski map: real pistes and lifts from OpenStreetMap (pistes.geojson, ODbL) on a 3D
-// Mapbox map, with simulated lift queues, wind and skier counts on top.
+// Mapbox map, with simulated lift status (wind holds, queues) in the lift popups.
 
 // Mapbox token comes from MAPBOX_TOKEN: the Actions secret on deploy, .env locally (via serve.py).
 const config = await import('../config.js').then((m) => m.default || {}, () => ({}));
@@ -8,7 +8,6 @@ const TOKEN = config.MAPBOX_TOKEN || '';
 const $ = (s) => document.querySelector(s);
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
 const VIEW = { center: [24.396, 48.361], zoom: 13.2, pitch: 60, bearing: 160 };
 
@@ -91,7 +90,7 @@ try {
 function showFail(msg) {
   const el = $('[data-fail]');
   el.hidden = false;
-  el.textContent = `Map unavailable: ${msg} The panels below still run on simulated data.`;
+  el.textContent = `Map unavailable: ${msg}`;
 }
 
 let styleReady = false;
@@ -134,7 +133,7 @@ async function load() {
       const l = {
         key: p.ref || p.name || p.osm_id || ++n, name: p.name, ref: p.ref, type, geo,
         queue: type === 'gondola' || type === 'chair_lift' ? rand(2, 9) : rand(0, 4),
-        wind: rand(4, 12), hold: false, riders: 0, hist: Array.from({ length: 8 }, () => rand(1, 8)),
+        wind: rand(4, 12), hold: false, riders: 0,
       };
       p.key = String(l.key);
       lifts.push(l);
@@ -216,32 +215,6 @@ function applyFilter() {
   for (const id of ['bk-lift', 'bk-lift-label', 'bk-cabin', 'bk-station']) map.setLayoutProperty(id, 'visibility', hiddenDiff.has('lift') ? 'none' : 'visible');
 }
 
-function renderPerf() {
-  const top = [...lifts].filter((l) => l.type === 'chair_lift' && (l.ref || l.name)).sort((a, b) => b.geo.length - a.geo.length).slice(0, 4);
-  $('[data-perf]').innerHTML = top.map((l) => {
-    const max = Math.max(15, ...l.hist);
-    const v = l.hist[l.hist.length - 1];
-    return `<div class="col"><span>L${l.ref || l.name}</span><div class="bars">${l.hist.map((x) => `<i class="${x > 12 ? 'late' : ''}" style="height:${(x / max) * 100}%"></i>`).join('')}</div>
-      <span class="v${v > 12 ? ' late' : ''}">${l.hold ? 'hold' : `${Math.round(v)}min`}</span></div>`;
-  }).join('');
-}
-
-// Skiers on the mountain + lift rides per hour.
-const hourNow = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Kyiv' }).format(new Date()));
-const profile = (h) => 900 + 5200 * Math.exp(-((h - 11.5) ** 2) / 6) + 2600 * Math.exp(-((h - 14.5) ** 2) / 4);
-const buckets = [];
-for (let k = 5; k >= 0; k--) {
-  const h = (hourNow - k + 24) % 24, base = profile(h);
-  buckets.push({ h, base, pts: Array.from({ length: k === 0 ? 14 : 40 }, () => base * rand(0.85, 1.15)), lastWeek: base * rand(0.9, 1.1), done: k > 0 });
-}
-let skiers = 18420;
-function renderVolume() {
-  const s = fmt(skiers), cut = s.lastIndexOf(',');
-  $('[data-vol-hi]').textContent = cut > 0 ? s.slice(0, cut) : s;
-  $('[data-vol-lo]').textContent = cut > 0 ? s.slice(cut) : '';
-  drawChart(buckets);
-}
-
 function step() {
   for (const l of lifts) {
     const limit = WIND_LIMIT[l.type] || 99;
@@ -249,15 +222,6 @@ function step() {
     if (!l.hold && l.wind > limit) l.hold = true;
     else if (l.hold && l.wind < limit - 3) l.hold = false;
     l.queue = l.hold ? 0 : clamp(l.queue + rand(-1.2, 1.3) + (l.queue > 18 ? -2 : 0), 0, 25);
-    l.hist.push(l.queue); l.hist.shift();
-  }
-  skiers = clamp(skiers + rand(-60, 75), 9000, 26000);
-  const cur = buckets[buckets.length - 1];
-  cur.pts.push(cur.base * rand(0.85, 1.15));
-  if (cur.pts.length >= 40) {
-    cur.done = true; buckets.shift();
-    const h = (cur.h + 1) % 24, base = profile(h);
-    buckets.push({ h, base, pts: [base], lastWeek: base * rand(0.9, 1.1), done: false });
   }
 }
 
@@ -291,59 +255,6 @@ $('.ctrls').addEventListener('click', (e) => {
   }
 });
 
-/* ---------- chart ---------- */
-const canvas = $('[data-chart]');
-function drawChart(bk = buckets) {
-  const dpr = devicePixelRatio || 1;
-  const W = canvas.clientWidth, H = canvas.clientHeight;
-  if (!W) return;
-  if (canvas.width !== W * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
-  const g = canvas.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, W, H);
-  const shown = bk.slice(W < 420 ? -3 : W < 560 ? -4 : 0);
-  const all = shown.flatMap((b) => b.pts);
-  let lo = Math.min(...all), hi = Math.max(...all);
-  const pad = (hi - lo) * 0.15 + 1;
-  lo -= pad; hi += pad * 2.2;
-  const axisW = 34, top = 4, bot = H - 4;
-  const y = (v) => bot - ((v - lo) / (hi - lo)) * (bot - top);
-  const plotW = W - axisW;
-  const bw = plotW / shown.length;
-  g.font = '10px Inter, system-ui, sans-serif';
-  g.textAlign = 'right';
-  g.fillStyle = '#6c6c69';
-  g.strokeStyle = 'rgba(255,255,255,.06)';
-  for (const f of [0.15, 0.5, 0.85]) {
-    const v = lo + (hi - lo) * f;
-    g.beginPath(); g.moveTo(0, y(v)); g.lineTo(plotW, y(v)); g.stroke();
-    g.fillText(`${(v / 1000).toFixed(1)}k`, W, y(v) + 3);
-  }
-  shown.forEach((b, i) => {
-    const x0 = i * bw + 4, x1 = (i + 1) * bw - 4;
-    const n = b.done ? b.pts.length : 40;
-    const avg = b.pts.reduce((a, c) => a + c, 0) / b.pts.length;
-    const delta = ((avg - b.lastWeek) / b.lastWeek) * 100;
-    const down = delta < -3;
-    const color = down ? '#e98a4f' : '#ecebe7';
-    g.beginPath();
-    b.pts.forEach((p, j) => { const x = x0 + (j / (n - 1)) * (x1 - x0); j ? g.lineTo(x, y(p)) : g.moveTo(x, y(p)); });
-    g.strokeStyle = down ? 'rgba(233,138,79,.35)' : 'rgba(255,255,255,.22)';
-    g.lineWidth = 1; g.stroke();
-    const xe = b.done ? x1 : x0 + ((b.pts.length - 1) / (n - 1)) * (x1 - x0);
-    g.beginPath(); g.moveTo(x0, y(avg)); g.lineTo(xe, y(avg));
-    g.strokeStyle = color; g.lineWidth = 2; g.stroke();
-    g.textAlign = 'left';
-    g.fillStyle = '#ecebe7'; g.font = '12px Inter, system-ui, sans-serif';
-    g.fillText(`${(avg / 1000).toFixed(1)}k`, x0, y(avg) - 6);
-    g.fillStyle = down ? '#e98a4f' : '#7d7d79'; g.font = '10px Inter, system-ui, sans-serif';
-    g.fillText(`${delta >= 0 ? '+' : ''}${delta.toFixed(0)}%`, x0, y(avg) + 13);
-    if (!b.done) { g.fillStyle = '#e5352b'; g.beginPath(); g.arc(xe, y(b.pts[b.pts.length - 1]), 2.5, 0, 7); g.fill(); }
-  });
-}
-
-addEventListener('resize', () => drawChart());
-
 /* ---------- loop ---------- */
 const clockEl = $('[data-clock]');
 const clockFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Kyiv' });
@@ -365,8 +276,6 @@ function frame(now) {
 
 function tick() {
   step();
-  renderPerf();
-  renderVolume();
 }
 
 load().then(() => {
