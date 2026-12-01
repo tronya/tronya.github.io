@@ -37,11 +37,10 @@ button { cursor: pointer; }
 
 .app {
   position: relative; z-index: 1;
-  max-width: 480px; margin: 0 auto;
+  margin: 0;
   padding: 0 0 120px;
   min-height: 100vh;
   background: linear-gradient(var(--bg-2), var(--bg) 300px);
-  box-shadow: 0 0 0 1px rgba(255,255,255,.03);
 }
 
 /* ---------- header ---------- */
@@ -52,7 +51,7 @@ button { cursor: pointer; }
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(255,255,255,.06);
 }
-.bar-in { max-width: 480px; margin: 0 auto; }
+.bar-in { margin: 0; }
 .bar-row { display: flex; align-items: center; gap: 8px; }
 .round-btn {
   flex: none; width: 40px; height: 40px; border-radius: 50%;
@@ -229,7 +228,7 @@ button { cursor: pointer; }
 /* ---------- FAB + sheet ---------- */
 .fab {
   position: fixed; z-index: 30; width: 56px; height: 56px; border-radius: 50%;
-  right: max(18px, calc(50% - 240px + 18px)); bottom: calc(22px + env(safe-area-inset-bottom));
+  right: max(18px, env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom));
   display: grid; place-items: center; color: #fff;
   background: radial-gradient(circle at 35% 30%, #2a2f2d, #0c0e0d);
   border: 1px solid rgba(255,255,255,.14);
@@ -294,10 +293,11 @@ button { cursor: pointer; }
 .btn[hidden] { display: none; }
 
 @media (min-width: 560px) {
-  .app { margin-bottom: 24px; border-radius: 0 0 28px 28px; overflow: clip; }
+  :root { --gutter: 76px; }
   .bar { padding-left: 24px; padding-right: 24px; }
-  .bar-in { max-width: 640px; }
   .sub-row { padding-left: 52px; }
+  .timeline { padding-right: 24px; }
+  .fab { right: 28px; bottom: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
