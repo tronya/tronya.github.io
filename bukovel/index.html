@@ -2,48 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <title>Ski Map</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bukovel Ski Map</title>
-  <meta name="description" content="Bukovel pistes and lifts from OpenStreetMap on a 3D Mapbox map, with simulated lift queues and skier counts.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap">
-  <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css">
-  <link rel="stylesheet" href="./style.css">
+  <meta http-equiv="refresh" content="0; url=/ski-map/">
+  <link rel="canonical" href="/ski-map/">
+  <script>location.replace('/ski-map/' + location.search + location.hash);</script>
 </head>
-<body>
-  <div id="map"></div>
-  <div class="vignette"></div>
-
-  <header class="glass brand">
-    <a class="back" href="/" title="All projects">←</a>
-    <div>
-      <div class="title">Bukovel <span>Ski Map</span></div>
-      <div class="sub"><span class="live-dot"></span>Live · <span data-clock>--:--</span> · Bukovel</div>
-    </div>
-  </header>
-
-  <nav class="glass lines" aria-label="Runs and lifts" data-lines></nav>
-
-  <section class="glass card perf">
-    <div class="card-head"><span>Queue by lift</span><span class="sub">last 15 min</span></div>
-    <div class="perf-grid" data-perf></div>
-  </section>
-
-  <section class="glass card volume">
-    <div class="card-head"><span>Skiers on the Mountain</span><span class="sub">lift rides per hour</span></div>
-    <div class="big"><span data-vol-hi>0</span><span class="lo" data-vol-lo>,000</span><small>now</small></div>
-    <canvas data-chart></canvas>
-  </section>
-
-  <div class="glass ctrls">
-    <button data-act="3d" aria-pressed="true" title="Toggle 3D terrain">3D</button>
-    <button data-act="spin" aria-pressed="false" title="Orbit camera">⟳</button>
-    <button data-act="reset" title="Reset view">⌂</button>
-  </div>
-
-  <div class="fail" data-fail hidden></div>
-
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
-  <script type="module" src="./app.js"></script>
+<body style="background:#0d0e0f;color:#9a9a96;font:14px system-ui,sans-serif">
+  <p>The ski map moved to <a href="/ski-map/" style="color:#ecebe7">/ski-map/</a>.</p>
 </body>
 </html>

@@ -1,4 +1,4 @@
-// Bukovel ski map: real pistes and lifts from OpenStreetMap (pistes.geojson, ODbL) on a 3D
+// Ski map (Bukovel, Drahobrat, GORO): real pistes and lifts from OpenStreetMap (pistes.geojson, ODbL) on a 3D
 // Mapbox map, with simulated lift queues, wind and skier counts on top.
 
 // Mapbox token comes from MAPBOX_TOKEN: the Actions secret on deploy, .env locally (via serve.py).
@@ -10,7 +10,16 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
-const VIEW = { center: [24.396, 48.361], zoom: 13.2, pitch: 60, bearing: 160 };
+// One map, several resorts. Data: OpenStreetMap via scripts/osm_pistes.py. `view` is optional:
+// without it the camera frames the resort's runs and looks up its longest lift.
+const RESORTS = [
+  { id: 'bukovel', name: 'Bukovel', file: './pistes.geojson', view: { center: [24.396, 48.361], zoom: 13.2, pitch: 60, bearing: 160 } },
+  { id: 'drahobrat', name: 'Drahobrat', file: './resorts/drahobrat.geojson' },
+  { id: 'goro', name: 'GORO', file: './resorts/goro.geojson', note: 'GORO Mountain Resort is under construction. The map shows what OpenStreetMap has today.' },
+];
+const pickResort = (id) => RESORTS.find((r) => r.id === id) || RESORTS[0];
+let resort = pickResort(new URLSearchParams(location.search).get('resort'));
+let VIEW = resort.view || RESORTS[0].view;
 
 /* ---------- geometry ---------- */
 const M_PER_DEG = 111320;
@@ -105,7 +114,7 @@ function setupMap() {
 }
 
 /* ---------- resort ---------- */
-let data = null, ready = false;
+let data = null, ready = false, loading = null;
 const lifts = [];
 const cabins = [];
 const hiddenDiff = new Set();
@@ -113,11 +122,16 @@ const hiddenDiff = new Set();
 const diffOf = (p) => (DIFF[p.difficulty] ? (p.difficulty === 'expert' ? 'advanced' : p.difficulty) : p.piste_type === 'downhill' ? 'other' : null);
 const liftName = (l) => { const n = l.name || l.ref; return !n ? `Lift ${l.key}` : /^\d+\w?$/.test(n) ? `Lift ${n}` : n; };
 
-async function load() {
-  if (data) return data;
-  const res = await fetch('./pistes.geojson');
-  if (!res.ok) throw new Error(`pistes.geojson: HTTP ${res.status}`);
-  data = await res.json();
+const cache = {};
+async function load(r = resort) {
+  if (!cache[r.id]) {
+    const res = await fetch(r.file);
+    if (!res.ok) throw new Error(`${r.file.split('/').pop()}: HTTP ${res.status}`);
+    cache[r.id] = await res.json();
+  }
+  data = cache[r.id];
+  lifts.length = 0;
+  cabins.length = 0;
   let n = 0;
   for (const f of data.features) {
     const p = f.properties;
@@ -148,7 +162,25 @@ async function load() {
   if (big[0]) big[0].queue = 16;
   if (big[2]) big[2].queue = 13;
   if (big[1]) big[1].wind = 14.5;
+  if (!r.view) VIEW = autoView(data);
   return data;
+}
+
+// Frame the runs and lifts, looking uphill along the longest lift (OSM draws lifts bottom to top).
+function autoView(d) {
+  const pts = d.features.filter((f) => f.properties.kind !== 'station').flatMap((f) => (f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.type === 'LineString' ? f.geometry.coordinates : []));
+  if (!pts.length) return RESORTS[0].view;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const lng = (Math.min(...xs) + Math.max(...xs)) / 2, lat = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const span = Math.max((Math.max(...xs) - Math.min(...xs)) * Math.cos((lat * Math.PI) / 180), Math.max(...ys) - Math.min(...ys), 0.004);
+  const zoom = clamp(Math.log2(360 / span) - 0.4, 11, 15.5);
+  const longest = [...lifts].sort((a, b) => b.geo.length - a.geo.length)[0];
+  let bearing = 0;
+  if (longest) {
+    const a = longest.geo.path[0], b = longest.geo.path[longest.geo.path.length - 1];
+    bearing = (Math.atan2((b[0] - a[0]) * Math.cos((lat * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI;
+  }
+  return { center: [lng, lat], zoom, pitch: 60, bearing };
 }
 
 function cabinGeo() {
@@ -161,6 +193,7 @@ function cabinGeo() {
 function addLayers() {
   if (ready || !map) return;
   map.addSource('bk', { type: 'geojson', data, attribution: 'Pistes © OpenStreetMap contributors (ODbL)' });
+  map.addLayer({ id: 'bk-area', type: 'line', source: 'bk', filter: ['==', ['get', 'kind'], 'area'], paint: { 'line-color': '#ecebe7', 'line-opacity': 0.35, 'line-width': 1.2, 'line-dasharray': [2, 2] } });
   const pistes = ['==', ['get', 'kind'], 'piste'];
   const liftsF = ['==', ['get', 'kind'], 'lift'];
   map.addLayer({ id: 'bk-piste-glow', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 12, 'line-blur': 8, 'line-opacity': 0.22 } });
@@ -206,7 +239,8 @@ function renderLegend() {
   const count = {};
   for (const f of data?.features || []) if (f.properties.kind === 'piste') count[f.properties.diff] = (count[f.properties.diff] || 0) + 1;
   $('[data-lines]').innerHTML = LEGEND.filter((d) => count[d]).map((d) => `<button data-diff="${d}" aria-pressed="${!hiddenDiff.has(d)}"><span class="sw" style="border-color:${DIFF[d].color}"></span><b>${count[d]}</b><span class="l">${DIFF[d].label} runs</span></button>`).join('')
-    + `<button data-diff="lift" aria-pressed="${!hiddenDiff.has('lift')}"><span class="sw dash" style="border-color:${LIFT_COLOR}"></span><b>${lifts.length}</b><span class="l">Lifts</span></button>`;
+    + `<button data-diff="lift" aria-pressed="${!hiddenDiff.has('lift')}"><span class="sw dash" style="border-color:${LIFT_COLOR}"></span><b>${lifts.length}</b><span class="l">Lifts</span></button>`
+    + (resort.note ? `<p class="note">${resort.note}</p>` : '');
 }
 function applyFilter() {
   const shown = LEGEND.filter((d) => !hiddenDiff.has(d));
@@ -369,12 +403,44 @@ function tick() {
   renderVolume();
 }
 
+/* ---------- resort switcher ---------- */
+const resortsEl = $('[data-resorts]');
+function renderResorts() {
+  resortsEl.innerHTML = RESORTS.map((r) => `<button role="tab" data-resort="${r.id}" aria-selected="${r.id === resort.id}">${r.name}</button>`).join('');
+  document.querySelectorAll('[data-resort-name]').forEach((el) => (el.textContent = resort.name));
+  document.title = `${resort.name} Ski Map`;
+}
+renderResorts();
+resortsEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-resort]');
+  if (b && b.dataset.resort !== resort.id) switchResort(b.dataset.resort);
+});
+async function switchResort(id) {
+  resort = pickResort(id);
+  VIEW = resort.view || VIEW;
+  renderResorts();
+  const url = new URL(location.href);
+  if (resort.id === RESORTS[0].id) url.searchParams.delete('resort'); else url.searchParams.set('resort', resort.id);
+  history.replaceState(null, '', url);
+  const mine = (loading = load(resort));
+  try { await mine; } catch (err) { if (loading === mine) showLoadError(err); return; }
+  if (loading !== mine) return; // a newer switch won
+  renderLegend();
+  if (ready) {
+    map.getSource('bk').setData(data);
+    map.getSource('bk-cabins').setData(cabinGeo());
+    applyFilter();
+  }
+  map?.flyTo({ ...VIEW, duration: 2200, essential: true });
+  tick();
+}
+const showLoadError = (err) => ($('[data-lines]').innerHTML = `<span class="l" style="padding:8px 10px">Could not load pistes: ${err.message}</span>`);
+
 load().then(() => {
   renderLegend();
+  if (map && resort.view !== VIEW) map.jumpTo(VIEW);
   if (styleReady) { addLayers(); applyFilter(); }
   tick();
   setInterval(tick, 2000);
   requestAnimationFrame(frame);
-}).catch((err) => {
-  $('[data-lines]').innerHTML = `<span class="l" style="padding:8px 10px">Could not load pistes: ${err.message}</span>`;
-});
+}).catch(showLoadError);
