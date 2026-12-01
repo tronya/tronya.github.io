@@ -227,7 +227,6 @@ function addLayers() {
   map.addLayer({ id: 'bk-area', type: 'line', source: 'bk', filter: ['==', ['get', 'kind'], 'area'], paint: { 'line-color': '#ecebe7', 'line-opacity': 0.35, 'line-width': 1.2, 'line-dasharray': [2, 2] } });
   const pistes = ['==', ['get', 'kind'], 'piste'];
   const liftsF = ['==', ['get', 'kind'], 'lift'];
-  map.addLayer({ id: 'bk-piste-lit', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'lit'], true]], layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' }, paint: { 'line-color': '#ffb02e', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 12, 16, 26], 'line-blur': 9, 'line-opacity': 0.85 } });
   map.addLayer({ id: 'bk-piste-glow', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 12, 'line-blur': 8, 'line-opacity': 0.22 } });
   map.addLayer({ id: 'bk-piste-case', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'diff'], 'advanced']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 8] } });
   map.addLayer({ id: 'bk-piste', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2, 16, 5], 'line-opacity': ['case', ['get', 'open'], 0.95, 0.35] } });
@@ -324,7 +323,6 @@ function applyFilter() {
   const shown = LEGEND.filter((d) => !hiddenDiff.has(d));
   const f = ['all', ['==', ['get', 'kind'], 'piste'], ['in', ['get', 'diff'], ['literal', shown]]];
   for (const id of ['bk-piste-glow', 'bk-piste', 'bk-piste-hit']) map.setFilter(id, f);
-  map.setFilter('bk-piste-lit', ['all', f, ['==', ['get', 'lit'], true]]);
   map.setFilter('bk-piste-case', ['all', f, ['==', ['get', 'diff'], 'advanced']]);
   for (const id of ['bk-lift', 'bk-lift-hit', 'bk-lift-label', 'bk-cabin', 'bk-station', 'cable', 'pylon-3d', 'chair-3d']) map.setLayoutProperty(id, 'visibility', hiddenDiff.has('lift') ? 'none' : 'visible');
 }
@@ -493,7 +491,7 @@ function profileHTML(pr, color) {
 
 /* ---------- day / night ---------- */
 // Lighting follows the real sun at the resort ("auto"); the ☾ button cycles auto → day → night.
-// At night unlit runs fade and runs tagged lit in OpenStreetMap glow.
+// At night unlit runs fade, and lamp posts along runs tagged lit in OpenStreetMap light up.
 function sunAltitude(lng, lat, date = new Date()) {
   const rad = Math.PI / 180, d = date / 864e5 - 10957.5; // days since J2000
   const g = (357.529 + 0.98560028 * d) * rad, q = 280.459 + 0.98564736 * d;
@@ -521,7 +519,6 @@ function applyLight() {
   map.setPaintProperty('shade', 'hillshade-highlight-color', night ? '#5a6478' : '#ffffff');
   map.setFog({ range: [1, 9], color: night ? '#0b0d12' : '#1a1c1f', 'high-color': night ? '#0d1220' : '#24272c', 'horizon-blend': 0.12, 'space-color': night ? '#05070c' : '#0d0e0f', 'star-intensity': night ? 0.5 : 0 });
   if (!ready) return;
-  map.setLayoutProperty('bk-piste-lit', 'visibility', night ? 'visible' : 'none');
   map.setPaintProperty('bk-piste', 'line-opacity', night ? ['case', ['==', ['get', 'lit'], true], 1, 0.4] : ['case', ['get', 'open'], 0.95, 0.35]);
   map.setPaintProperty('bk-piste-glow', 'line-opacity', night ? 0.08 : 0.22);
   map.setPaintProperty('lamp-3d', 'fill-extrusion-color', ['match', ['get', 'part'], 'head', night ? '#ffe3a1' : '#6b6f75', '#5b5f66']);
