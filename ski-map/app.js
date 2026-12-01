@@ -681,6 +681,9 @@ async function switchResort(id) {
 }
 const showLoadError = (err) => ($('[data-lines]').innerHTML = `<span class="l" style="padding:8px 10px">Could not load pistes: ${err.message}</span>`);
 
+// Installable app (PWA): the service worker keeps the app and resort data for offline starts.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
 setInterval(refreshWeather, 10 * 60e3);
 applyLight();
 load().then(() => {

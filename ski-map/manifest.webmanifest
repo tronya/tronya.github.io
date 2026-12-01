@@ -1,0 +1,17 @@
+{
+  "name": "Ski Map — Bukovel, Drahobrat, GORO",
+  "short_name": "Ski Map",
+  "description": "3D map of Ukrainian ski resorts: runs, lifts, weather, night skiing and route planning.",
+  "id": "/ski-map/",
+  "start_url": "/ski-map/",
+  "scope": "/ski-map/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d0e0f",
+  "theme_color": "#0d0e0f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

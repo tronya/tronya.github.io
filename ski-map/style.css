@@ -1,4 +1,8 @@
 :root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
   --glass: rgba(28, 29, 31, 0.62);
   --glass-hi: rgba(255, 255, 255, 0.06);
   --edge: rgba(255, 255, 255, 0.09);
@@ -30,7 +34,7 @@ button { font: inherit; color: inherit; }
 }
 
 /* Brand */
-.brand { top: 16px; left: 16px; display: flex; gap: 12px; align-items: center; padding: 10px 18px 10px 10px; border-radius: 18px; }
+.brand { top: calc(16px + var(--sat)); left: calc(16px + var(--sal)); display: flex; gap: 12px; align-items: center; padding: 10px 18px 10px 10px; border-radius: 18px; }
 .brand .back { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 12px; background: var(--glass-hi); text-decoration: none; color: var(--muted); }
 .brand .back:hover { color: var(--fg); }
 .brand .title { font-size: 15px; font-weight: 500; letter-spacing: -.01em; }
@@ -38,7 +42,7 @@ button { font: inherit; color: inherit; }
 .brand .title .name { color: var(--fg); font-weight: 500; }
 
 /* Resort switcher */
-.resorts { top: 16px; right: 16px; display: flex; gap: 2px; padding: 5px; border-radius: 16px; }
+.resorts { top: calc(16px + var(--sat)); right: calc(16px + var(--sar)); display: flex; gap: 2px; padding: 5px; border-radius: 16px; }
 .resorts button { border: 0; background: none; padding: 8px 14px; border-radius: 11px; cursor: pointer; color: var(--muted); font-weight: 500; white-space: nowrap; }
 .resorts button:hover { color: var(--fg); }
 .resorts button[aria-selected="true"] { background: var(--fg); color: #111; }
@@ -47,7 +51,7 @@ button { font: inherit; color: inherit; }
 @keyframes ping { 70% { box-shadow: 0 0 0 7px rgba(143,209,139,0); } 100% { box-shadow: 0 0 0 0 rgba(143,209,139,0); } }
 
 /* Line legend */
-.lines { top: 88px; left: 16px; padding: 6px; border-radius: 16px; display: flex; flex-direction: column; gap: 2px; }
+.lines { top: calc(88px + var(--sat)); left: calc(16px + var(--sal)); padding: 6px; border-radius: 16px; display: flex; flex-direction: column; gap: 2px; }
 .lines button { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 0; background: none; border-radius: 10px; cursor: pointer; text-align: left; }
 .lines button:hover { background: var(--glass-hi); }
 .lines button[aria-pressed="false"] { opacity: .38; }
@@ -58,7 +62,7 @@ button { font: inherit; color: inherit; }
 .lines span.l { color: var(--muted); font-size: 12px; }
 .lines .note { margin: 4px 10px 6px; max-width: 220px; color: var(--muted); font-size: 11.5px; }
 
-.ctrls { right: 16px; bottom: 34px; display: flex; flex-direction: column; padding: 5px; border-radius: 16px; gap: 2px; }
+.ctrls { right: calc(16px + var(--sar)); bottom: calc(34px + var(--sab)); display: flex; flex-direction: column; padding: 5px; border-radius: 16px; gap: 2px; }
 .ctrls button { width: 38px; height: 38px; border: 0; background: none; border-radius: 11px; cursor: pointer; font-size: 13px; color: var(--muted); }
 .ctrls button:hover { background: var(--glass-hi); color: var(--fg); }
 .ctrls button[aria-pressed="true"] { color: var(--fg); background: var(--glass-hi); }
@@ -74,7 +78,7 @@ button { font: inherit; color: inherit; }
 /* Resort card */
 .info-btn { width: 30px; height: 30px; flex: none; margin-left: auto; border: 1px solid var(--edge); background: var(--glass-hi); color: var(--muted); border-radius: 50%; cursor: pointer; font: italic 600 13px Georgia, serif; }
 .info-btn:hover { color: var(--fg); }
-.info { top: 88px; left: 16px; width: 300px; padding: 12px 14px; z-index: 3; display: flex; flex-direction: column; gap: 3px; }
+.info { top: calc(88px + var(--sat)); left: calc(16px + var(--sal)); width: 300px; padding: 12px 14px; z-index: 3; display: flex; flex-direction: column; gap: 3px; }
 .info[hidden] { display: none; }
 .info .about { margin: 4px 0 6px; color: var(--muted); font-size: 12px; }
 .info .row { display: flex; justify-content: space-between; gap: 14px; color: var(--muted); font-size: 12.5px; }
@@ -85,7 +89,7 @@ button { font: inherit; color: inherit; }
 .info .dim { margin: 4px 0 0; color: var(--dim); font-size: 11px; }
 
 /* My route */
-.route { right: 76px; bottom: 34px; width: 320px; max-height: min(60vh, 520px); display: flex; flex-direction: column; padding: 12px 14px; border-radius: 18px; }
+.route { right: calc(76px + var(--sar)); bottom: calc(34px + var(--sab)); width: 320px; max-height: min(60vh, 520px); display: flex; flex-direction: column; padding: 12px 14px; border-radius: 18px; }
 .route[hidden] { display: none; }
 .route-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 500; }
 .route-head button, .route-clear { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 8px; }
@@ -108,7 +112,7 @@ button { font: inherit; color: inherit; }
 .route-clear { align-self: flex-start; margin-top: 6px; font-size: 12px; }
 
 /* Short messages (e.g. location blocked) */
-.toast { left: 50%; bottom: 34px; transform: translateX(-50%); padding: 10px 16px; border-radius: 14px; max-width: calc(100% - 120px); color: var(--fg); font-size: 12.5px; }
+.toast { left: 50%; bottom: calc(34px + var(--sab)); transform: translateX(-50%); padding: 10px 16px; border-radius: 14px; max-width: calc(100% - 120px); color: var(--fg); font-size: 12.5px; }
 .toast[hidden] { display: none; }
 
 /* Map markers */
@@ -133,10 +137,10 @@ button { font: inherit; color: inherit; }
 }
 @media (max-width: 720px) {
   .lines { display: none; }
-  .brand { right: 16px; }
-  .resorts { top: 84px; left: 16px; right: 16px; }
+  .brand { right: calc(16px + var(--sar)); }
+  .resorts { top: calc(84px + var(--sat)); left: calc(16px + var(--sal)); right: calc(16px + var(--sar)); }
   .resorts button { flex: 1; padding: 9px 6px; }
   .brand .sub .lv, .brand .sub .rn { display: none; }
-  .route { left: 16px; right: 76px; width: auto; bottom: 16px; max-height: 46vh; }
-  .info { top: 140px; left: 16px; right: 16px; width: auto; }
+  .route { left: calc(16px + var(--sal)); right: calc(76px + var(--sar)); width: auto; bottom: calc(16px + var(--sab)); max-height: 46vh; }
+  .info { top: calc(140px + var(--sat)); left: calc(16px + var(--sal)); right: calc(16px + var(--sar)); width: auto; }
 }
