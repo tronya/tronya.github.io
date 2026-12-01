@@ -33,13 +33,13 @@ export const PROJECTS = [
     blurb: 'About 150,000 GPU particles with their own physics: three planets with tunable attraction and repulsion that you can drag around, a webcam mode that paints your face with particles, and a clock screensaver where particles orbit the digits like satellites.',
   },
   {
-    id: 'bukovel',
+    id: 'ski-map',
     kind: 'project',
-    title: 'Bukovel — 3D ski map',
-    url: '/bukovel/',
+    title: 'Ski Map — Bukovel, Drahobrat, GORO',
+    url: '/ski-map/',
     year: 2026,
     tags: ['Mapbox GL JS', '3D terrain', 'OpenStreetMap', 'live data'],
-    blurb: 'Bukovel pistes and lifts from OpenStreetMap on dark 3D satellite terrain: runs coloured by difficulty, chairs moving along the lifts, and glass panels with lift queues and skiers on the mountain. Queues and counts are simulated.',
+    blurb: 'Pistes and lifts of Bukovel, Drahobrat and GORO from OpenStreetMap, with a resort switcher, on dark 3D satellite terrain: runs coloured by difficulty, chairs moving along the lifts, and glass panels with lift queues and skiers on the mountain. Queues and counts are simulated.',
   },
   {
     id: 'planner',

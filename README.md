@@ -1,6 +1,6 @@
 # tronya.github.io
 
-Landing: projects (`/`) and the games catalogue (`/games/`); `/bukovel/` and `/planner/` live in this repo. The list lives in `assets/projects.js`.
+Landing: projects (`/`) and the games catalogue (`/games/`); `/ski-map/` and `/planner/` live in this repo. The list lives in `assets/projects.js`.
 
 Games live in their own repositories with GitHub Pages enabled and are served at
 `tronya.github.io/<repo-name>/` (e.g. `mars-rover` → `/mars-rover/`).
@@ -13,7 +13,7 @@ settings: you add them on the page (Calendar button), and they stay in that brow
 
 | Name | Used by | Locally (`.env`) | GitHub (Settings → Secrets and variables → Actions) |
 |---|---|---|---|
-| `MAPBOX_TOKEN` | `/bukovel/` | yes | **Secret** |
+| `MAPBOX_TOKEN` | `/ski-map/` | yes | **Secret** |
 | `PORT` | `serve.py` | optional (5180) | no |
 
 Locally: `cp .env.example .env`, fill it in, run `python3 serve.py` and open http://localhost:5180/
