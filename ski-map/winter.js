@@ -5,14 +5,16 @@
 // Trees, garlands, huts, skiers and mist are ordinary Mapbox layers. The sky, smoke and fireworks are
 // drawn on one 2D canvas over the map. Phones get fewer of everything (see BUDGET).
 
+import { box } from './lifts3d.js';
+
 const M = 111320; // metres per degree of latitude
 const RAD = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const PHONE = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4;
 const BUDGET = PHONE
-  ? { trees: 450, lit: 50, skiers: 22, huts: 8, stars: 1500, spark: 34, fps: 30, dpr: 1.5, skierMs: 80, mist: 6 }
-  : { trees: 1300, lit: 140, skiers: 55, huts: 16, stars: 2600, spark: 64, fps: 60, dpr: 2, skierMs: 45, mist: 10 };
+  ? { trees: 900, lit: 50, skiers: 22, huts: 8, stars: 1500, spark: 34, fps: 30, dpr: 1.5, skierMs: 80, mist: 6 }
+  : { trees: 2200, lit: 140, skiers: 55, huts: 16, stars: 2600, spark: 64, fps: 60, dpr: 2, skierMs: 45, mist: 10 };
 
 const BULB = ['#ff4d4d', '#ffd34d', '#4dd2ff', '#7dff6a', '#ff7ad9'];
 const JACKET = ['#ff4d4d', '#ffd34d', '#4dd2ff', '#ff7ad9', '#7dff6a', '#ff9a3c', '#ffffff', '#b48cff'];
@@ -127,6 +129,24 @@ function moonSprite(lit, waxing) {
   return c;
 }
 
+// Point in polygon ring, and "within d metres of a polyline" (all in local metres).
+function pip(p, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+function near(p, pts, d) {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1];
+    const t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    if (Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]) < d) return true;
+  }
+  return false;
+}
+
 /* ---------- placing trees ---------- */
 // Spruces grow in bands along the runs, never on a run or under a lift.
 function placeTrees(features, lifts, seed, n) {
@@ -170,29 +190,42 @@ function placeTrees(features, lifts, seed, n) {
     return best;
   };
 
-  // Pick spots along runs, weighted by run length.
-  const ps = pistes.flatMap((f) => { const cs = f.geometry.coordinates.map(xy); return cs.slice(1).map((b, i) => [cs[i], b]); });
-  const cum = [];
-  let total = 0;
-  for (const [a, b] of ps) cum.push((total += Math.hypot(b[0] - a[0], b[1] - a[1])));
   const near = new Map(), NC = 9, nk = (p) => `${Math.floor(p[0] / NC)},${Math.floor(p[1] / NC)}`;
   const crowded = (p) => {
     const cx = Math.floor(p[0] / NC), cy = Math.floor(p[1] / NC);
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const q of near.get(`${cx + dx},${cy + dy}`) || []) if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 8) return true;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const q of near.get(`${cx + dx},${cy + dy}`) || []) if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 6) return true;
     return false;
   };
-  const trees = [];
-  for (let tries = 0; tries < n * 8 && trees.length < n; tries++) {
-    const r = rnd() * total;
-    let lo = 0, hi = cum.length - 1;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < r) lo = m + 1; else hi = m; }
-    const [a, b] = ps[lo], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = rnd();
-    const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len, side = rnd() < 0.5 ? -1 : 1, d = 17 + rnd() ** 1.6 * 75;
-    const p = [a[0] + (b[0] - a[0]) * t + nx * side * d, a[1] + (b[1] - a[1]) * t + ny * side * d];
-    if (clearance(p) < 14 || crowded(p)) continue;
-    (near.get(nk(p)) || near.set(nk(p), []).get(nk(p))).push(p);
-    trees.push({ c: ll(p), h: 15 + rnd() * 12, rot: rnd() * Math.PI, shade: Math.floor(rnd() * GREEN.length) });
+
+  // Rows of spruces along both edges of every run, in small clumps, never on another run or lift.
+  // Spacing stretches so the whole resort fits the budget. Water, roads and buildings are cleared later (prune).
+  const runsXY = pistes.map((f) => f.geometry.coordinates.map(xy));
+  let total = 0;
+  for (const cs of runsXY) for (let i = 1; i < cs.length; i++) total += Math.hypot(cs[i][0] - cs[i - 1][0], cs[i][1] - cs[i - 1][1]);
+  const step = Math.max(9, (total * 2) / n); // more spots than needed: some fall on other runs and are skipped
+  let trees = [];
+  for (const cs of runsXY) {
+    const half = 15 + rnd() * 8; // how far the run's edge is from its centre line
+    for (const side of [-1, 1]) {
+      let next = rnd() * step;
+      for (let i = 1; i < cs.length; i++) {
+        const a = cs[i - 1], b = cs[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, nx = -uy * side, ny = ux * side;
+        for (; next < len; next += step * (0.7 + rnd() * 0.6)) {
+          const bx = a[0] + ux * next, by = a[1] + uy * next, clump = 1 + (rnd() < 0.55) + (rnd() < 0.25);
+          for (let k = 0; k < clump; k++) {
+            const d = half + 2 + k * (4.5 + rnd() * 3) + rnd() * 3, sh = (rnd() - 0.5) * 7;
+            const p = [bx + nx * d + ux * sh, by + ny * d + uy * sh];
+            if (clearance(p) < half - 1 || crowded(p)) continue;
+            (near.get(nk(p)) || near.set(nk(p), []).get(nk(p))).push(p);
+            trees.push({ c: ll(p), h: 14 + rnd() * 11, rot: rnd() * Math.PI, shade: Math.floor(rnd() * GREEN.length) });
+          }
+        }
+        next -= len;
+      }
+    }
   }
+  if (trees.length > n) { const keep = n / trees.length; trees = trees.filter(() => rnd() < keep); }
 
   // The big decorated tree near the bottom of the longest lift.
   const longest = [...lifts].sort((a, b) => b.geo.length - a.geo.length)[0];
@@ -206,12 +239,12 @@ function placeTrees(features, lifts, seed, n) {
       if (clearance(p) >= 16) big = { c: ll(p), h: 34, rot: 0, shade: 2, big: true };
     }
   }
-  return { trees, big, o };
+  return { trees, big, o, kx };
 }
 
 // One spruce: trunk and stacked tiers with snow on each, plus a star and bulbs if it is decorated.
 function treeParts(t, out, bulbs, glows, idx) {
-  const { c, h } = t, r = h * (t.big ? 0.27 : 0.22), tiers = t.big ? 6 : 4;
+  const { c, h } = t, r = h * (t.big ? 0.27 : 0.22), tiers = t.big ? 6 : PHONE ? 3 : 4;
   out.push(solid(ring(c, r * 0.12, 6, t.rot), { base: 0, height: h * 0.16, color: '#3d2c20' }));
   for (let k = 0; k < tiers; k++) {
     const f = k / tiers, rr = r * (1 - f * 0.78), base = h * (0.13 + f * 0.66), top = k === tiers - 1 ? h : base + h * 0.27;
@@ -229,6 +262,28 @@ function treeParts(t, out, bulbs, glows, idx) {
     const s = t.big ? 4 : 2;
     out.push(solid(starRing(c, s), { base: h + 0.3, height: h + 0.3 + s * 0.5, color: '#ffd34d' }));
     glows.push(pt(c, { color: BULB[idx % BULB.length], ph: idx % 3, r: t.big ? 38 : 16 }));
+  }
+}
+
+// A skier (two skis, legs, jacket, helmet) or a snowboarder (board, body turned sideways), facing u.
+const FIG = 2.2; // larger than life, so a person is a few pixels tall at the zoom where they show
+const GEAR = ['#1b1d22', '#e8e8e4', '#2a64d8', '#d83a2a', '#f2c230'];
+const HELMET = ['#111317', '#f4f4f0', '#d83a2a', '#2a64d8'];
+function figureParts(c, u, sk, out) {
+  const v = [-u[1], u[0]], S = FIG;
+  const at = (a, b) => off(c, (u[0] * a + v[0] * b) * S, (u[1] * a + v[1] * b) * S);
+  const part = (p, dir, along, across, z0, z1, color) => out.push(box(p, dir, along * S, across * S, { base: z0 * S, height: z1 * S, color }));
+  if (sk.board) {
+    part(c, u, 1.5, 0.3, 0, 0.07, sk.gear);
+    part(c, u, 0.5, 0.26, 0.07, 0.8, '#262a31');
+    part(at(0, 0.03), u, 0.42, 0.3, 0.8, 1.45, sk.color);
+    part(at(0, 0.03), u, 0.25, 0.25, 1.45, 1.75, sk.helmet);
+  } else {
+    part(at(0, 0.16), u, 1.7, 0.11, 0, 0.06, sk.gear);
+    part(at(0, -0.16), u, 1.7, 0.11, 0, 0.06, sk.gear);
+    part(at(-0.05, 0), u, 0.3, 0.42, 0.06, 0.8, '#262a31');
+    part(at(0.06, 0), u, 0.34, 0.52, 0.8, 1.42, sk.color);
+    part(at(0.1, 0), u, 0.25, 0.25, 1.42, 1.72, sk.helmet);
   }
 }
 
@@ -277,6 +332,7 @@ export function createWinter(map) {
   }
   resize();
   map.on('resize', resize);
+  map.on('moveend', () => (pruneSoon = true)); // new streets tiles may show more water, roads or buildings
 
   const rnd = Math.random;
   // Only a low strip of sky is ever on screen (the map tilts at most 85°), so stars crowd near the horizon.
@@ -298,13 +354,17 @@ export function createWinter(map) {
     map.addSource('xm-glow', { type: 'geojson', data: fc() });
     map.addSource('xm-skiers', { type: 'geojson', data: fc() });
     map.addSource('xm-mist', { type: 'geojson', data: fc() });
+    map.addSource('xm-skier3d', { type: 'geojson', data: fc() });
     map.addLayer({ id: 'xm-mist', type: 'circle', source: 'xm-mist', paint: { 'circle-radius': metres('r'), 'circle-color': '#dfe6ee', 'circle-blur': 1, 'circle-opacity': ['get', 'o'], 'circle-pitch-alignment': 'map' } }, 'bk-area');
     for (let k = 0; k < 3; k++) map.addLayer({ id: `xm-glow-${k}`, type: 'circle', source: 'xm-glow', minzoom: 13, filter: ['==', ['get', 'ph'], k], layout: { visibility: 'none' }, paint: { 'circle-radius': metres('r'), 'circle-color': ['get', 'color'], 'circle-blur': 1, 'circle-opacity': 0.5, 'circle-pitch-alignment': 'map' } }, before);
     map.addLayer({ id: 'xm-puff', type: 'circle', source: 'xm-skiers', minzoom: 12.5, filter: ['==', ['get', 'k'], 'p'], paint: { 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 12.5, puff(1.4), 15, puff(4), 18, puff(18)], 'circle-color': '#f4f7fa', 'circle-blur': 0.9, 'circle-opacity': ['*', 0.75, ['-', 1, ['get', 'a']]], 'circle-pitch-alignment': 'map' } }, before);
-    map.addLayer({ id: 'xm-skier', type: 'circle', source: 'xm-skiers', minzoom: 12.5, filter: ['==', ['get', 'k'], 's'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 1.3, 15, 2.6, 18, 6], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#0c0d10', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 0.5, 17, 1.5], 'circle-pitch-alignment': 'map' } }, before);
+    map.addLayer({ id: 'xm-skier', type: 'circle', source: 'xm-skiers', minzoom: 12.5, filter: ['==', ['get', 'k'], 's'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 1.3, 15, 2.6, 18, 6], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#0c0d10', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 0.5, 17, 1.5], 'circle-pitch-alignment': 'map', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.2, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.2, 0] } }, before);
+    // Close up, skiers and snowboarders become little 3D figures (a bit larger than life so they read).
+    map.addLayer({ id: 'xm-skier-3d', type: 'fill-extrusion', source: 'xm-skier3d', minzoom: 14.6, paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } }, before);
     map.addLayer({ id: 'xm-tree', type: 'fill-extrusion', source: 'xm-trees', minzoom: 12.5, paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.2, 1] } }, before);
     for (let k = 0; k < 3; k++) map.addLayer({ id: `xm-bulb-${k}`, type: 'fill-extrusion', source: 'xm-bulbs', minzoom: 14.5, filter: ['==', ['get', 'ph'], k], paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } }, before);
     // Invisible: makes sure the restaurant and cafe points of the streets tiles are loaded for the huts.
+    map.addLayer({ id: 'xm-bld', type: 'fill', source: 'streets', 'source-layer': 'building', paint: { 'fill-opacity': 0 } }, before);
     map.addLayer({ id: 'xm-poi', type: 'circle', source: 'streets', 'source-layer': 'poi_label', filter: ['==', ['get', 'class'], 'food_and_drink'], paint: { 'circle-radius': 1, 'circle-opacity': 0 } }, before);
     pushResort();
     applyNight();
@@ -321,12 +381,63 @@ export function createWinter(map) {
   }
 
   /* ----- per-resort build ----- */
-  let bulbFeats = [], glowFeats = [];
+  let bulbFeats = [], glowFeats = [], allTrees = [], frame0 = null, pruneUntil = 0, lastPrune = 0, pruneSoon = false;
+  function buildTrees() {
+    treeFeats = []; bulbFeats = []; glowFeats = [];
+    allTrees.forEach((t, i) => !t.gone && treeParts(t, treeFeats, t.lit ? bulbFeats : null, t.lit ? glowFeats : null, i));
+    if (!installed) return;
+    map.getSource('xm-trees').setData(fc([...treeFeats, ...hutFeats]));
+    map.getSource('xm-bulbs').setData(fc(bulbFeats));
+    map.getSource('xm-glow').setData(fc(glowFeats));
+  }
+
+  // Take out trees that landed in water, on a road or in a building, using the streets tiles loaded so far.
+  function prune() {
+    if (!frame0 || !allTrees.length) return;
+    const { o, kx } = frame0, xy = (c) => [(c[0] - o[0]) * kx, (c[1] - o[1]) * M];
+    const CELL = 60, grid = new Map();
+    allTrees.forEach((t) => {
+      if (t.gone) return;
+      t.xy ??= xy(t.c);
+      const k = `${Math.floor(t.xy[0] / CELL)},${Math.floor(t.xy[1] / CELL)}`;
+      (grid.get(k) || grid.set(k, []).get(k)).push(t);
+    });
+    const inBox = (x0, y0, x1, y1, fn) => {
+      for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) for (const t of grid.get(`${i},${j}`) || []) if (!t.gone) fn(t);
+    };
+    let feats = [];
+    try {
+      for (const layer of ['water', 'building', 'road']) for (const f of map.querySourceFeatures('streets', { sourceLayer: layer })) feats.push([layer, f]);
+    } catch { return; }
+    let removed = 0;
+    const drop = (t) => { t.gone = true; removed++; };
+    for (const [layer, f] of feats) {
+      const g = f.geometry, type = g.type;
+      if (type === 'Polygon' || type === 'MultiPolygon') {
+        for (const poly of type === 'Polygon' ? [g.coordinates] : g.coordinates) {
+          const rings = poly.map((r) => r.map(xy)), outer = rings[0];
+          const xs = outer.map((p) => p[0]), ys = outer.map((p) => p[1]), pad = layer === 'building' ? 4 : 2;
+          inBox(Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad, (t) => {
+            if (rings.reduce((inside, r, i) => (pip(t.xy, r) ? !inside : inside), false)) drop(t);
+            else if (pad > 2 && near(t.xy, outer, pad)) drop(t);
+          });
+        }
+      } else if ((type === 'LineString' || type === 'MultiLineString') && !['path', 'pedestrian', 'track', 'ferry'].includes(f.properties?.class)) {
+        for (const line of type === 'LineString' ? [g.coordinates] : g.coordinates) {
+          const pts = line.map(xy), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+          inBox(Math.min(...xs) - 8, Math.min(...ys) - 8, Math.max(...xs) + 8, Math.max(...ys) + 8, (t) => near(t.xy, pts, 7) && drop(t));
+        }
+      }
+    }
+    if (removed) buildTrees();
+  }
+
   function setResort(r) {
     resort = r;
     const pts = r.data.features.flatMap((f) => (f.geometry.type === 'LineString' ? f.geometry.coordinates : []));
     lat = pts.length ? pts.reduce((a, c) => a + c[1], 0) / pts.length : r.view.center[1];
-    const { trees, big } = placeTrees(r.data.features, r.lifts, r.id, BUDGET.trees);
+    const { trees, big, o, kx: okx } = placeTrees(r.data.features, r.lifts, r.id, BUDGET.trees);
+    frame0 = { o, kx: okx };
 
     // Decorate the trees nearest to lift bottoms and lit runs.
     const anchors = r.lifts.map((l) => l.geo.path[0]);
@@ -334,10 +445,11 @@ export function createWinter(map) {
     const kx = Math.cos(lat * RAD) * M;
     const score = (c) => anchors.reduce((m, a) => Math.min(m, Math.hypot((c[0] - a[0]) * kx, (c[1] - a[1]) * M)), Infinity);
     const ranked = trees.map((t, i) => [score(t.c), i]).sort((a, b) => a[0] - b[0]).slice(0, BUDGET.lit);
-    const lit = new Set(ranked.map((x) => x[1]));
-    treeFeats = []; bulbFeats = []; glowFeats = [];
-    trees.forEach((t, i) => (lit.has(i) ? treeParts(t, treeFeats, bulbFeats, glowFeats, i) : treeParts(t, treeFeats, null, null, i)));
-    if (big) treeParts(big, treeFeats, bulbFeats, glowFeats, 7);
+    for (const [, i] of ranked) trees[i].lit = true;
+    if (big) { big.lit = true; trees.push(big); }
+    allTrees = trees;
+    pruneUntil = performance.now() + 60e3; lastPrune = 0;
+    buildTrees();
 
     // Runs the skiers use: real downhill runs long enough to ride.
     runs = r.data.features.filter((f) => f.properties.kind === 'piste' && f.geometry.type === 'LineString' && (!f.properties.piste_type || f.properties.piste_type === 'downhill'))
@@ -426,22 +538,23 @@ export function createWinter(map) {
       v: (SPEED[run.diff] || 9) * (0.7 + Math.random() * 0.6),
       amp: 3 + Math.random() * 6, lam: 30 + Math.random() * 30, ph: Math.random() * 6.3,
       color: JACKET[Math.floor(Math.random() * JACKET.length)], trail: [], lastPuff: 0,
+      board: Math.random() < 0.3, gear: GEAR[Math.floor(Math.random() * GEAR.length)], helmet: HELMET[Math.floor(Math.random() * HELMET.length)],
     });
   }
-  function skierPos(sk) {
-    const r = sk.run, d = r.dir === -1 ? r.length - sk.s : sk.s;
+  function skierPos(sk, s = sk.s) {
+    const r = sk.run, d = r.dir === -1 ? r.length - s : s;
     const p = along(r, d), q = along(r, d + (r.dir === -1 ? -4 : 4));
     const kx = Math.cos(p[1] * RAD) * M, dx = (q[0] - p[0]) * kx, dy = (q[1] - p[1]) * M, n = Math.hypot(dx, dy) || 1;
-    const fade = Math.min(1, sk.s / 30, (r.length - sk.s) / 30);
-    const lat = sk.amp * fade * Math.sin((sk.s / sk.lam) * 2 * Math.PI + sk.ph);
+    const fade = clamp(Math.min(s / 30, (r.length - s) / 30), 0, 1);
+    const lat = sk.amp * fade * Math.sin((s / sk.lam) * 2 * Math.PI + sk.ph);
     return off(p, (-dy / n) * lat, (dx / n) * lat);
   }
-  let lastSk = 0;
+  let lastSk = 0, hadFigs = false;
   function updateSkiers(now, dt) {
     const want = map.getZoom() >= 12.5 ? BUDGET.skiers : 0;
     while (skiers.length < want) { const s = {}; spawn(s, true); skiers.push(s); }
     if (skiers.length > want) skiers.length = want;
-    const t = now / 1000, feats = [];
+    const t = now / 1000, feats = [], figs = [], close = map.getZoom() >= 14.6;
     for (const sk of skiers) {
       if (!sk.run) continue;
       sk.s += sk.v * dt;
@@ -450,8 +563,18 @@ export function createWinter(map) {
       if (t - sk.lastPuff > 0.09) { sk.trail.push({ c, t }); sk.lastPuff = t; if (sk.trail.length > 9) sk.trail.shift(); }
       for (const p of sk.trail) { const a = (t - p.t) / 0.9; if (a < 1) feats.push(pt(p.c, { k: 'p', a })); }
       feats.push(pt(c, { k: 's', color: sk.color }));
+      if (close) {
+        const c2 = skierPos(sk, Math.min(sk.s + 1.5, sk.run.length)), kx = Math.cos(c[1] * RAD) * M;
+        const dx = (c2[0] - c[0]) * kx, dy = (c2[1] - c[1]) * M, n = Math.hypot(dx, dy) || 1;
+        figureParts(c, [dx / n, dy / n], sk, figs);
+      }
     }
-    if (now - lastSk > BUDGET.skierMs) { map.getSource('xm-skiers').setData(fc(feats)); lastSk = now; }
+    if (now - lastSk > BUDGET.skierMs) {
+      map.getSource('xm-skiers').setData(fc(feats));
+      if (close || hadFigs) map.getSource('xm-skier3d').setData(fc(figs));
+      hadFigs = close;
+      lastSk = now;
+    }
   }
 
   /* ----- mist ----- */
@@ -693,6 +816,7 @@ export function createWinter(map) {
       if (needValleys && findValleys()) needValleys = false;
       if (needHuts && findHuts()) needHuts = false;
     }
+    if (now - lastPrune > 2500 && (now < pruneUntil || pruneSoon)) { lastPrune = now; pruneSoon = false; prune(); }
     if (!enabled) return;
     updateSkiers(now, dt);
     updateMist(now);
@@ -719,7 +843,7 @@ export function createWinter(map) {
   function applyEnabled() {
     if (!installed) return;
     const v = enabled ? 'visible' : 'none';
-    for (const id of ['xm-mist', 'xm-puff', 'xm-skier', 'xm-tree', 'xm-bulb-0', 'xm-bulb-1', 'xm-bulb-2']) map.setLayoutProperty(id, 'visibility', v);
+    for (const id of ['xm-mist', 'xm-puff', 'xm-skier', 'xm-skier-3d', 'xm-tree', 'xm-bulb-0', 'xm-bulb-1', 'xm-bulb-2']) map.setLayoutProperty(id, 'visibility', v);
     applyNight();
     cv.style.display = enabled ? '' : 'none';
     if (!enabled) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); drewLast = false; }
