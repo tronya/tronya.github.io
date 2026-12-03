@@ -13,8 +13,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const PHONE = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4;
 const BUDGET = PHONE
-  ? { trees: 900, lit: 50, skiers: 22, huts: 8, stars: 1500, spark: 34, fps: 30, dpr: 1.5, skierMs: 80, mist: 6 }
-  : { trees: 2200, lit: 140, skiers: 55, huts: 16, stars: 2600, spark: 64, fps: 60, dpr: 2, skierMs: 45, mist: 10 };
+  ? { trees: 700, lit: 50, skiers: 22, huts: 8, stars: 1500, spark: 34, fps: 30, dpr: 1.5, skierMs: 80, mist: 6 }
+  : { trees: 1500, lit: 140, skiers: 55, huts: 16, stars: 2600, spark: 64, fps: 60, dpr: 2, skierMs: 45, mist: 10 };
 
 const BULB = ['#ff4d4d', '#ffd34d', '#4dd2ff', '#7dff6a', '#ff7ad9'];
 const JACKET = ['#ff4d4d', '#ffd34d', '#4dd2ff', '#ff7ad9', '#7dff6a', '#ff9a3c', '#ffffff', '#b48cff'];
@@ -352,7 +352,7 @@ export function createWinter(map) {
   }
   resize();
   map.on('resize', resize);
-  map.on('moveend', () => (pruneSoon = true)); // new streets tiles may show more water, roads or buildings
+  map.on('moveend', () => { if (!intro) pruneSoon = true; }); // new streets tiles may show more water, roads or buildings
 
   const rnd = Math.random;
   // Only a low strip of sky is ever on screen (the map tilts at most 85°), so stars crowd near the horizon.
@@ -431,44 +431,68 @@ export function createWinter(map) {
   }
 
   // Take out trees that landed in water, on a road or in a building, using the streets tiles loaded so far.
-  function prune() {
+  // Runs as a job sliced into a few milliseconds per frame, so it never freezes the page; features already
+  // checked are remembered and skipped next time.
+  let job = null, seenFeat = new Set();
+  const PRUNE_LAYERS = [
+    ['water', null],
+    ['building', null],
+    ['road', ['!', ['match', ['get', 'class'], ['path', 'pedestrian', 'track', 'ferry'], true, false]]],
+  ];
+  function startPrune() {
     if (!frame0 || !allTrees.length) return;
     const { o, kx } = frame0, xy = (c) => [(c[0] - o[0]) * kx, (c[1] - o[1]) * M];
     const CELL = 60, grid = new Map();
-    allTrees.forEach((t) => {
-      if (t.gone) return;
+    for (const t of allTrees) {
+      if (t.gone) continue;
       t.xy ??= xy(t.c);
       const k = `${Math.floor(t.xy[0] / CELL)},${Math.floor(t.xy[1] / CELL)}`;
       (grid.get(k) || grid.set(k, []).get(k)).push(t);
-    });
+    }
+    job = { xy, CELL, grid, layer: 0, feats: [], i: 0, removed: 0 };
+  }
+  function stepPrune(budgetMs) {
+    const t0 = performance.now(), j = job, { xy, CELL, grid } = j;
     const inBox = (x0, y0, x1, y1, fn) => {
-      for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) for (const t of grid.get(`${i},${j}`) || []) if (!t.gone) fn(t);
+      for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let k = Math.floor(y0 / CELL); k <= Math.floor(y1 / CELL); k++) for (const t of grid.get(`${i},${k}`) || []) if (!t.gone) fn(t);
     };
-    let feats = [];
-    try {
-      for (const layer of ['water', 'building', 'road']) for (const f of map.querySourceFeatures('streets', { sourceLayer: layer })) feats.push([layer, f]);
-    } catch { return; }
-    let removed = 0;
-    const drop = (t) => { t.gone = true; removed++; };
-    for (const [layer, f] of feats) {
-      const g = f.geometry, type = g.type;
+    const drop = (t) => { t.gone = true; j.removed++; };
+    while (performance.now() - t0 < budgetMs) {
+      if (j.i >= j.feats.length) {
+        if (j.layer >= PRUNE_LAYERS.length) { job = null; if (j.removed) buildTrees(); return; }
+        const [name, filter] = PRUNE_LAYERS[j.layer++];
+        try { j.feats = map.querySourceFeatures('streets', filter ? { sourceLayer: name, filter } : { sourceLayer: name }); } catch { j.feats = []; }
+        j.name = name; j.i = 0;
+        return; // the query itself took this frame's time
+      }
+      const f = j.feats[j.i++], g = f.geometry, type = g.type;
+      if (f.id != null) {
+        const key = `${j.name}:${f.id}:${g.coordinates.length}`;
+        if (seenFeat.has(key)) continue;
+        seenFeat.add(key);
+      }
       if (type === 'Polygon' || type === 'MultiPolygon') {
         for (const poly of type === 'Polygon' ? [g.coordinates] : g.coordinates) {
-          const rings = poly.map((r) => r.map(xy)), outer = rings[0];
-          const xs = outer.map((p) => p[0]), ys = outer.map((p) => p[1]), pad = layer === 'building' ? 4 : 2;
-          inBox(Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad, (t) => {
-            if (rings.reduce((inside, r, i) => (pip(t.xy, r) ? !inside : inside), false)) drop(t);
-            else if (pad > 2 && near(t.xy, outer, pad)) drop(t);
+          const outer = poly[0];
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (const c of outer) { const p = xy(c); x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+          const pad = j.name === 'building' ? 4 : 2;
+          let rings = null;
+          inBox(x0 - pad, y0 - pad, x1 + pad, y1 + pad, (t) => {
+            rings ??= poly.map((r) => r.map(xy));
+            if (rings.reduce((inside, r) => (pip(t.xy, r) ? !inside : inside), false)) drop(t);
+            else if (pad > 2 && near(t.xy, rings[0], pad)) drop(t);
           });
         }
-      } else if ((type === 'LineString' || type === 'MultiLineString') && !['path', 'pedestrian', 'track', 'ferry'].includes(f.properties?.class)) {
+      } else if (type === 'LineString' || type === 'MultiLineString') {
         for (const line of type === 'LineString' ? [g.coordinates] : g.coordinates) {
-          const pts = line.map(xy), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-          inBox(Math.min(...xs) - 8, Math.min(...ys) - 8, Math.max(...xs) + 8, Math.max(...ys) + 8, (t) => near(t.xy, pts, 7) && drop(t));
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          const pts = line.map(xy);
+          for (const p of pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+          inBox(x0 - 8, y0 - 8, x1 + 8, y1 + 8, (t) => near(t.xy, pts, 7) && drop(t));
         }
       }
     }
-    if (removed) buildTrees();
   }
 
   function setResort(r) {
@@ -487,7 +511,7 @@ export function createWinter(map) {
     for (const [, i] of ranked) trees[i].lit = true;
     if (big) { big.lit = true; trees.push(big); }
     allTrees = trees;
-    pruneUntil = performance.now() + 60e3; lastPrune = 0;
+    pruneUntil = performance.now() + 60e3; lastPrune = 0; job = null; seenFeat = new Set();
     buildTrees();
 
     // Runs the skiers use: real downhill runs long enough to ride.
@@ -855,7 +879,9 @@ export function createWinter(map) {
       if (needValleys && findValleys()) needValleys = false;
       if (needHuts && findHuts()) needHuts = false;
     }
-    if (now - lastPrune > 2500 && (now < pruneUntil || pruneSoon)) { lastPrune = now; pruneSoon = false; prune(); }
+    // Tree clean-up waits until the camera is still (never during the opening orbit), then runs in slices.
+    if (job) stepPrune(PHONE ? 3 : 5);
+    else if (!intro && !map.isMoving() && map.getZoom() >= 12.8 && now - lastPrune > 4000 && (now < pruneUntil || pruneSoon)) { lastPrune = now; pruneSoon = false; startPrune(); }
     if (!enabled) return;
     updateSkiers(now, dt);
     updateMist(now);
