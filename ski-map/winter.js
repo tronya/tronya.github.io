@@ -243,6 +243,26 @@ function placeTrees(features, lifts, seed, n) {
 }
 
 // One spruce: trunk and stacked tiers with snow on each, plus a star and bulbs if it is decorated.
+// With the spruce model, a tree is one point for the model layer; bulbs and the star are placed on its
+// cone (the model is about 0.67 of its height wide at the bottom of the crown, narrowing to the tip).
+function modelTreeParts(t, pts, out, bulbs, glows, idx) {
+  const { c, h } = t;
+  pts.push(pt(c, { h, rot: (t.rot * 180) / Math.PI }));
+  if (!bulbs) return;
+  const tiers = t.big ? 6 : 4, size = t.big ? 1.6 : 1.2;
+  for (let k = 0; k < tiers; k++) {
+    const y = 0.2 + (k / tiers) * 0.68, rr = 0.33 * h * (1 - (y - 0.12) / 0.92), count = (t.big ? 11 : 7) - k;
+    for (let j = 0; j < count; j++) {
+      const a = t.rot + k * 0.7 + (j * 2 * Math.PI) / count, hb = y * h;
+      const p = off(c, Math.cos(a) * rr, Math.sin(a) * rr);
+      bulbs.push(solid(ring(p, size / 2, 4, a), { base: hb, height: hb + size, color: BULB[(j + k * 2 + idx) % BULB.length], ph: (j + k + idx) % 3 }));
+    }
+  }
+  const s = t.big ? 4 : 2;
+  out.push(solid(starRing(c, s), { base: h * 0.98, height: h * 0.98 + s * 0.5, color: '#ffd34d' }));
+  glows.push(pt(c, { color: BULB[idx % BULB.length], ph: idx % 3, r: t.big ? 38 : 16 }));
+}
+
 function treeParts(t, out, bulbs, glows, idx) {
   const { c, h } = t, r = h * (t.big ? 0.27 : 0.22), tiers = t.big ? 6 : PHONE ? 3 : 4;
   out.push(solid(ring(c, r * 0.12, 6, t.rot), { base: 0, height: h * 0.16, color: '#3d2c20' }));
@@ -361,6 +381,17 @@ export function createWinter(map) {
     map.addLayer({ id: 'xm-skier', type: 'circle', source: 'xm-skiers', minzoom: 12.5, filter: ['==', ['get', 'k'], 's'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 1.3, 15, 2.6, 18, 6], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#0c0d10', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 0.5, 17, 1.5], 'circle-pitch-alignment': 'map', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.2, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.2, 0] } }, before);
     // Close up, skiers and snowboarders become little 3D figures (a bit larger than life so they read).
     map.addLayer({ id: 'xm-skier-3d', type: 'fill-extrusion', source: 'xm-skier3d', minzoom: 14.6, paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } }, before);
+    map.addSource('xm-tree-pts', { type: 'geojson', data: fc() });
+    if (useModel) {
+      // Snowy spruce, ~2.4k triangles: ski-map/models/spruce.glb (1 unit tall, scaled to each tree's height).
+      map.addModel('xm-spruce', new URL('./models/spruce.glb', import.meta.url).href);
+      map.addLayer({ id: 'xm-tree-model', type: 'model', source: 'xm-tree-pts', minzoom: 12.5, layout: { 'model-id': 'xm-spruce' }, paint: {
+        'model-scale': ['interpolate', ['linear'], ['get', 'h'], 1, ['literal', [1, 1, 1]], 60, ['literal', [60, 60, 60]]],
+        'model-rotation': ['interpolate', ['linear'], ['get', 'rot'], 0, ['literal', [0, 0, 0]], 360, ['literal', [0, 0, 360]]],
+        'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false,
+        'model-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.2, 1],
+      } }, before);
+    }
     map.addLayer({ id: 'xm-tree', type: 'fill-extrusion', source: 'xm-trees', minzoom: 12.5, paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.2, 1] } }, before);
     for (let k = 0; k < 3; k++) map.addLayer({ id: `xm-bulb-${k}`, type: 'fill-extrusion', source: 'xm-bulbs', minzoom: 14.5, filter: ['==', ['get', 'ph'], k], paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-vertical-gradient': false } }, before);
     // Invisible: makes sure the restaurant and cafe points of the streets tiles are loaded for the huts.
@@ -374,6 +405,7 @@ export function createWinter(map) {
   function pushResort() {
     if (!installed || !resort) return;
     map.getSource('xm-trees').setData(fc([...treeFeats, ...hutFeats]));
+    map.getSource('xm-tree-pts').setData(fc(treePts));
     map.getSource('xm-bulbs').setData(fc(bulbFeats));
     map.getSource('xm-glow').setData(fc(glowFeats));
     map.getSource('xm-skiers').setData(fc());
@@ -381,11 +413,18 @@ export function createWinter(map) {
   }
 
   /* ----- per-resort build ----- */
+  let treePts = [];
+  const useModel = typeof map.addModel === 'function';
   let bulbFeats = [], glowFeats = [], allTrees = [], frame0 = null, pruneUntil = 0, lastPrune = 0, pruneSoon = false;
   function buildTrees() {
-    treeFeats = []; bulbFeats = []; glowFeats = [];
-    allTrees.forEach((t, i) => !t.gone && treeParts(t, treeFeats, t.lit ? bulbFeats : null, t.lit ? glowFeats : null, i));
+    treeFeats = []; bulbFeats = []; glowFeats = []; treePts = [];
+    allTrees.forEach((t, i) => {
+      if (t.gone) return;
+      if (useModel) modelTreeParts(t, treePts, treeFeats, t.lit ? bulbFeats : null, t.lit ? glowFeats : null, i);
+      else treeParts(t, treeFeats, t.lit ? bulbFeats : null, t.lit ? glowFeats : null, i);
+    });
     if (!installed) return;
+    map.getSource('xm-tree-pts').setData(fc(treePts));
     map.getSource('xm-trees').setData(fc([...treeFeats, ...hutFeats]));
     map.getSource('xm-bulbs').setData(fc(bulbFeats));
     map.getSource('xm-glow').setData(fc(glowFeats));
@@ -839,11 +878,15 @@ export function createWinter(map) {
       map.setPaintProperty(`xm-bulb-${k}`, 'fill-extrusion-opacity', 1);
     }
     map.setPaintProperty('xm-mist', 'circle-color', night ? '#7d8799' : '#dfe6ee');
+    if (map.getLayer('xm-tree-model')) {
+      map.setPaintProperty('xm-tree-model', 'model-color', '#1a2440');
+      map.setPaintProperty('xm-tree-model', 'model-color-mix-intensity', night ? 0.55 : 0);
+    }
   }
   function applyEnabled() {
     if (!installed) return;
     const v = enabled ? 'visible' : 'none';
-    for (const id of ['xm-mist', 'xm-puff', 'xm-skier', 'xm-skier-3d', 'xm-tree', 'xm-bulb-0', 'xm-bulb-1', 'xm-bulb-2']) map.setLayoutProperty(id, 'visibility', v);
+    for (const id of ['xm-mist', 'xm-puff', 'xm-skier', 'xm-skier-3d', 'xm-tree', 'xm-bulb-0', 'xm-bulb-1', 'xm-bulb-2', 'xm-tree-model']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
     applyNight();
     cv.style.display = enabled ? '' : 'none';
     if (!enabled) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); drewLast = false; }
