@@ -7,6 +7,7 @@ const TOKEN = config.MAPBOX_TOKEN || '';
 
 import { buildGraph, findRoute, nearestNode } from './route.js';
 import { LIFT_3D, liftParts, cabinParts, lampParts } from './lifts3d.js';
+import { createWinter } from './winter.js';
 
 const $ = (s) => document.querySelector(s);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -65,7 +66,7 @@ const WIND_LIMIT = { gondola: 18, chair_lift: 15, mixed_lift: 16 };
 
 
 /* ---------- map ---------- */
-let map;
+let map, winter = null;
 try {
   if (!window.mapboxgl) throw new Error('Mapbox GL JS did not load.');
   if (!TOKEN) throw new Error('No Mapbox token. Set MAPBOX_TOKEN in .env (locally) or in the repo Actions secrets.');
@@ -100,6 +101,7 @@ try {
     if (/401|403|access token|Unauthorized|Forbidden/i.test(msg)) showFail('Mapbox refused the token. Check that it is valid and allowed for this URL.');
   });
   map.on('style.load', setupMap);
+  winter = createWinter(map);
 } catch (err) {
   showFail(err.message);
 }
@@ -174,6 +176,7 @@ async function load(r = resort) {
   if (big[1]) big[1].wind = 14.5;
   if (!r.view) VIEW = autoView(data);
   build3D();
+  winter?.setResort({ id: r.id, data, lifts, view: VIEW });
   return data;
 }
 
@@ -282,9 +285,12 @@ function addLayers() {
   map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#46d3ff', 'line-width': 4.5 } });
   map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7, 'circle-color': ['match', ['get', 'end'], 'from', '#46d3ff', '#ffffff'], 'circle-stroke-color': '#05202b', 'circle-stroke-width': 2.5, 'circle-pitch-alignment': 'map' } });
   map.on('click', routeClick);
+  winter?.install('route-case');
+  winter?.setEnabled(decor);
   ready = true;
   nightShown = null; // the layers are new, so apply the lighting to them even if it hasn't changed
   applyLight();
+  winter?.startIntro(VIEW); // slow orbit around the resort when the map opens
 }
 
 // Distance in screen pixels from a point to a line given in lng/lat.
@@ -396,6 +402,7 @@ async function refreshWeather() {
     if (r !== resort) return;
     weather = w;
   } catch { weather = null; }
+  winter?.setWeather(weather);
   renderWeather();
   renderInfo();
   applySnow();
@@ -514,6 +521,7 @@ function applyLight() {
   b.title = lightMode === 'auto' ? `Light: follows the sun (${night ? 'night' : 'day'} now)` : `Light: always ${lightMode}`;
   if (!map || !styleReady || night === nightShown) return;
   nightShown = night;
+  winter?.setNight(night);
   map.setPaintProperty('sat', 'raster-brightness-max', night ? 0.3 : 0.78);
   map.setPaintProperty('sat', 'raster-saturation', night ? -0.95 : -0.82);
   map.setPaintProperty('shade', 'hillshade-highlight-color', night ? '#5a6478' : '#ffffff');
@@ -643,13 +651,29 @@ $('.ctrls').addEventListener('click', (e) => {
     setLightMode(LIGHT_MODES[(LIGHT_MODES.indexOf(lightMode) + 1) % LIGHT_MODES.length]);
   } else if (b.dataset.act === 'locate') {
     locate();
+  } else if (b.dataset.act === 'decor') {
+    setDecor(!decor);
   } else if (b.dataset.act === 'spin') {
     spin = !spin;
     b.setAttribute('aria-pressed', String(spin));
   } else {
+    winter?.stopIntro();
     map.flyTo({ ...VIEW, duration: 1600 });
   }
 });
+
+/* ---------- winter decorations ---------- */
+// Trees with garlands, skiers, mist, sky, chimney smoke and New Year fireworks (winter.js). On by default.
+let decor = true;
+try { decor = localStorage.getItem('ski-map:decor') !== 'off'; } catch {}
+function setDecor(on) {
+  decor = on;
+  try { localStorage.setItem('ski-map:decor', on ? 'on' : 'off'); } catch {}
+  $('[data-act="decor"]').setAttribute('aria-pressed', String(on));
+  if (ready) winter?.setEnabled(on);
+}
+$('[data-act="decor"]').setAttribute('aria-pressed', String(decor));
+window.addEventListener('winter:newyear', () => toast('Happy New Year! 🎆'));
 
 /* ---------- loop ---------- */
 const clockEl = $('[data-clock]');
@@ -671,6 +695,7 @@ function frame(now) {
     }
     if (spin && !map.isMoving()) map.setBearing(map.getBearing() + dt * 4);
   }
+  winter?.frame(now);
   requestAnimationFrame(frame);
 }
 
@@ -712,6 +737,7 @@ async function switchResort(id) {
     map.getSource('chairs-3d').setData(empty());
     applyFilter();
   }
+  winter?.stopIntro();
   map?.flyTo({ ...VIEW, duration: 2200, essential: true });
   tick();
   refreshWeather();
