@@ -12,9 +12,10 @@ const RAD = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const PHONE = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4;
+// Skiers are off for now (they did not look good); set skiers > 0 to bring them back.
 const BUDGET = PHONE
-  ? { trees: 700, lit: 50, skiers: 22, huts: 8, stars: 1500, spark: 34, fps: 30, dpr: 1.5, skierMs: 80, mist: 6 }
-  : { trees: 1500, lit: 140, skiers: 55, huts: 16, stars: 2600, spark: 64, fps: 60, dpr: 2, skierMs: 45, mist: 10 };
+  ? { trees: 700, lit: 50, skiers: 0, huts: 8, stars: 1500, spark: 34, fps: 30, dpr: 1.5, skierMs: 80, mist: 6 }
+  : { trees: 1500, lit: 140, skiers: 0, huts: 16, stars: 2600, spark: 64, fps: 60, dpr: 2, skierMs: 45, mist: 10 };
 
 const BULB = ['#ff4d4d', '#ffd34d', '#4dd2ff', '#7dff6a', '#ff7ad9'];
 const JACKET = ['#ff4d4d', '#ffd34d', '#4dd2ff', '#ff7ad9', '#7dff6a', '#ff9a3c', '#ffffff', '#b48cff'];
