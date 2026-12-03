@@ -266,7 +266,7 @@ function treeParts(t, out, bulbs, glows, idx) {
 }
 
 // A skier (two skis, legs, jacket, helmet) or a snowboarder (board, body turned sideways), facing u.
-const FIG = 2.2; // larger than life, so a person is a few pixels tall at the zoom where they show
+const FIG = 3.2; // larger than life, so a person is a few pixels tall at the zoom where they show
 const GEAR = ['#1b1d22', '#e8e8e4', '#2a64d8', '#d83a2a', '#f2c230'];
 const HELMET = ['#111317', '#f4f4f0', '#d83a2a', '#2a64d8'];
 function figureParts(c, u, sk, out) {
