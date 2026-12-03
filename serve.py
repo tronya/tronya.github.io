@@ -72,6 +72,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # Local dev: make the browser check every file again, so a changed page shows on a normal reload.
+    def send_header(self, key, value):
+        if key.lower() == "cache-control":
+            self._cache_set = True
+        super().send_header(key, value)
+
+    def end_headers(self):
+        if not getattr(self, "_cache_set", False):
+            super().send_header("Cache-Control", "no-cache")
+        self._cache_set = False
+        super().end_headers()
+
     def log_message(self, fmt, *args):  # never print the private calendar address
         if "calendar.ics" not in str(getattr(self, "path", "")):
             super().log_message(fmt, *args)
