@@ -170,3 +170,5 @@ button { font: inherit; color: inherit; }
 .day-list button { display: flex; justify-content: space-between; gap: 10px; border: 0; background: none; padding: 6px 8px; margin: 0 -8px; border-radius: 9px; cursor: pointer; color: var(--fg); font-size: 12.5px; }
 .day-list button span:last-child { color: var(--muted); }
 .day-list button:hover, .day-list button[aria-pressed="true"] { background: var(--glass-hi); }
+.day [data-slot][hidden] { display: none; }
+.day-list[data-slot] { margin-top: 12px; }

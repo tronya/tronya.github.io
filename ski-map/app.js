@@ -651,7 +651,7 @@ function simRoute() {
   path.cutAt = up.length - 1;
   return path;
 }
-const day = createDay({ map, el: $('[data-day]'), btn: $('[data-act="day"]'), resort: () => resort.id, toast, simRoute, onOpen: closeRoute });
+const day = createDay({ map, el: $('[data-day]'), btn: $('[data-act="day"]'), resort: () => resort.id, toast, simRoute, onOpen: closeRoute, beforeMove: () => winter?.stopIntro() });
 
 /* ---------- controls ---------- */
 let spin = false;

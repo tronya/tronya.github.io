@@ -98,12 +98,12 @@ function elevationSVG(points) {
 /* ---------- the feature ---------- */
 // map: the Mapbox map; el: the panel; btn: its toolbar button; resort(): current resort id;
 // toast(msg); simRoute(): [lng, lat][] for the simulated day, or null.
-export function createDay({ map, el, btn, resort, toast, simRoute, onOpen }) {
+export function createDay({ map, el, btn, resort, toast, simRoute, onOpen, beforeMove }) {
   const SIM = new URLSearchParams(location.search).has('sim');
   const days = SIM ? {} : loadDays();
   let viewing = dayKey();
   let recording = false, watchId = null, simTimer = null, wake = null, lastFix = null, breakNext = true;
-  let installed = false;
+  let installed = false, confirmDelete = false;
 
   const today = () => (days[dayKey()] ??= { resort: resort(), points: [] });
   const shown = () => days[viewing] || { points: [] };
@@ -145,28 +145,37 @@ export function createDay({ map, el, btn, resort, toast, simRoute, onOpen }) {
       : `${dayName(viewing)}${day.resort ? ` · ${day.resort[0].toUpperCase()}${day.resort.slice(1)}` : ''}`;
     let others = Object.keys(days).filter((k) => days[k].points.length > 1).sort().reverse();
     if (others.length === 1 && others[0] === viewing) others = []; // no list for just the day on screen
-    el.innerHTML = `
-      <div class="route-head"><span>My day</span><button data-day-act="close" title="Close">✕</button></div>
-      <p class="day-status">${status}</p>
-      <div class="day-stats">
+    const parts = {
+      status,
+      stats: `
         <div><b>${km(s.downhill)}</b><span>downhill</span></div>
         <div><b>${Math.round(s.vertical)} m</b><span>vertical</span></div>
         <div><b>${s.runs}</b><span>${s.runs === 1 ? 'run' : 'runs'}</span></div>
         <div><b>${s.lifts}</b><span>${s.lifts === 1 ? 'lift' : 'lifts'}</span></div>
         <div><b>${Math.round(s.topSpeed * 3.6)} km/h</b><span>top speed</span></div>
-        <div><b>${s.start ? hm((s.end - s.start) / 1000) : '0 min'}</b><span>on the slope</span></div>
-      </div>
-      ${elevationSVG(pts)}
-      <div class="day-btns">
+        <div><b>${s.start ? hm((s.end - s.start) / 1000) : '0 min'}</b><span>on the slope</span></div>`,
+      prof: elevationSVG(pts),
+      btns: `
         ${isToday ? `<button class="main" data-day-act="${recording ? 'pause' : 'start'}">${recording ? 'Pause' : pts.length ? 'Resume' : 'Start'}</button>` : `<button data-day-act="today">Back to today</button>`}
         ${pts.length > 1 ? '<button data-day-act="fit">Show track</button>' : ''}
-        ${pts.length && !recording ? '<button data-day-act="delete">Delete</button>' : ''}
-      </div>
-      ${isToday && recording ? '<p class="day-note">Keep this page open: the screen stays on while recording, and a locked phone stops the GPS.</p>' : ''}
-      ${others.length ? `<div class="day-list"><div class="day-list-h">Days</div>${others.map((k) => {
+        ${pts.length && !recording ? `<button data-day-act="delete">${confirmDelete ? 'Tap again to delete' : 'Delete'}</button>` : ''}`,
+      note: isToday && recording ? 'Keep this page open: the screen stays on while recording, and a locked phone stops the GPS.' : '',
+      list: others.length ? `<div class="day-list-h">Days</div>${others.map((k) => {
         const st = analyze(days[k].points);
         return `<button data-day="${k}" aria-pressed="${k === viewing}"><span>${dayName(k)}</span><span>${km(st.downhill)} · ${st.runs} ${st.runs === 1 ? 'run' : 'runs'}</span></button>`;
-      }).join('')}</div>` : ''}`;
+      }).join('')}` : '',
+    };
+    // Only the parts that changed are replaced, so a button under the finger survives a GPS update.
+    if (!el.firstElementChild) {
+      el.innerHTML = `<div class="route-head"><span>My day</span><button data-day-act="close" title="Close">✕</button></div>
+        <p class="day-status" data-slot="status"></p><div class="day-stats" data-slot="stats"></div><div data-slot="prof"></div>
+        <div class="day-btns" data-slot="btns"></div><p class="day-note" data-slot="note"></p><div class="day-list" data-slot="list"></div>`;
+    }
+    for (const [k, html] of Object.entries(parts)) {
+      const slot = el.querySelector(`[data-slot="${k}"]`);
+      if (slot._html !== html) { slot.innerHTML = html; slot._html = html; }
+      slot.hidden = !html;
+    }
   }
 
   /* recording */
@@ -250,6 +259,7 @@ export function createDay({ map, el, btn, resort, toast, simRoute, onOpen }) {
   function fit() {
     const pts = shown().points;
     if (pts.length < 2 || !map) return;
+    beforeMove?.(); // stop the opening orbit, or it turns the camera away again
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
     map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 120, bottom: 120, left: 60, right: 380 > innerWidth / 2 ? 60 : 380 }, maxZoom: 15.5, duration: 1200 });
   }
@@ -277,7 +287,7 @@ export function createDay({ map, el, btn, resort, toast, simRoute, onOpen }) {
     else if (act === 'fit') fit();
     else if (act === 'today') { viewing = dayKey(); draw(); render(); }
     else if (act === 'delete') {
-      if (!confirmDelete) { confirmDelete = true; b.textContent = 'Tap again to delete'; setTimeout(() => { confirmDelete = false; render(); }, 3000); return; }
+      if (!confirmDelete) { confirmDelete = true; render(); setTimeout(() => { confirmDelete = false; render(); }, 3000); return; }
       confirmDelete = false;
       delete days[viewing];
       if (!SIM) saveDays(days);
@@ -285,7 +295,6 @@ export function createDay({ map, el, btn, resort, toast, simRoute, onOpen }) {
       draw(); render();
     }
   });
-  let confirmDelete = false;
 
   return { install, open, close, toggle: () => (el.hidden ? open() : close()), isOpen: () => !el.hidden };
 }
