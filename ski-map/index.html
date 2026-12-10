@@ -52,6 +52,7 @@
     <button data-act="decor" aria-pressed="true" title="Winter decorations: trees, skiers, sky, smoke">✦</button>
     <button data-act="locate" aria-pressed="false" title="Where am I">◎</button>
     <button data-act="route" aria-pressed="false" title="My route">⇢</button>
+    <button data-act="day" aria-pressed="false" title="My day: record your track, runs and vertical">●</button>
     <button data-act="reset" title="Reset view">⌂</button>
   </div>
 
@@ -66,6 +67,8 @@
     <div class="route-steps" data-route-steps></div>
     <button class="route-clear" data-route-act="clear">New route</button>
   </section>
+
+  <section class="glass route day" data-day hidden aria-label="My day"></section>
 
   <div class="glass toast" data-toast role="status" hidden></div>
   <div class="fail" data-fail hidden></div>
