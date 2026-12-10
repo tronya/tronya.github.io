@@ -8,6 +8,7 @@ const TOKEN = config.MAPBOX_TOKEN || '';
 import { buildGraph, findRoute, nearestNode } from './route.js';
 import { LIFT_3D, liftParts, cabinParts, lampParts } from './lifts3d.js';
 import { createWinter } from './winter.js';
+import { createDay } from './day.js';
 
 const $ = (s) => document.querySelector(s);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -285,6 +286,7 @@ function addLayers() {
   map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#46d3ff', 'line-width': 4.5 } });
   map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7, 'circle-color': ['match', ['get', 'end'], 'from', '#46d3ff', '#ffffff'], 'circle-stroke-color': '#05202b', 'circle-stroke-width': 2.5, 'circle-pitch-alignment': 'map' } });
   map.on('click', routeClick);
+  day.install('route-case');
   winter?.install('route-case');
   winter?.setEnabled(decor);
   ready = true;
@@ -579,6 +581,7 @@ function routeUI(status, html = '') {
   routeEl.querySelectorAll('[data-diff-max]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.diffMax === rDiff)));
 }
 function openRoute() {
+  day.close();
   routeOn = true;
   routeEl.hidden = false;
   $('[data-act="route"]').setAttribute('aria-pressed', 'true');
@@ -633,10 +636,28 @@ routeEl.addEventListener('click', (e) => {
   else if (b.dataset.routeAct === 'clear') openRoute();
 });
 
+/* ---------- my day ---------- */
+// Records your track and counts runs, lifts and vertical (day.js). ?sim replays a made-up day.
+function simRoute() {
+  if (!data || !lifts.length) return null;
+  const big = lifts.filter((l) => l.type === 'chair_lift' || l.type === 'gondola').sort((a, b) => b.geo.length - a.geo.length)[0] || lifts[0];
+  let up = big.geo.path.slice();
+  const e0 = map?.queryTerrainElevation(up[0]), e1 = map?.queryTerrainElevation(up[up.length - 1]);
+  if (e0 != null && e1 != null && e0 > e1) up.reverse();
+  graph ??= buildGraph(data);
+  const from = nearestNode(graph, up[up.length - 1]), to = nearestNode(graph, up[0]);
+  const down = from >= 0 && to >= 0 ? findRoute(graph, from, to, 'intermediate') || findRoute(graph, from, to, 'advanced') : null;
+  const path = down ? [...up, ...down.coords] : [...up, ...up.slice().reverse()];
+  path.cutAt = up.length - 1;
+  return path;
+}
+const day = createDay({ map, el: $('[data-day]'), btn: $('[data-act="day"]'), resort: () => resort.id, toast, simRoute, onOpen: closeRoute });
+
 /* ---------- controls ---------- */
 let spin = false;
 $('.ctrls').addEventListener('click', (e) => {
   const b = e.target.closest('button');
+  if (b?.dataset.act === 'day') { day.toggle(); return; } // works without the map too (offline, no token)
   if (!b || !map) return;
   if (b.dataset.act === '3d') {
     const on = b.getAttribute('aria-pressed') !== 'true';
