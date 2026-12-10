@@ -59,3 +59,11 @@ a.card:hover { border-color: var(--accent); transform: translateY(-2px); }
 .actions a { color: var(--accent); font-weight: 600; text-decoration: none; }
 .actions a:hover { text-decoration: underline; }
 footer { border-top: 1px solid var(--line); margin-top: 72px; padding: 24px 0 40px; color: var(--muted); font-size: 14px; }
+/* Screenshot on top of a card, flush with its edges. */
+.card .shot {
+  display: block; width: calc(100% + 40px); height: auto; aspect-ratio: 1200 / 630; object-fit: cover;
+  margin: -20px -20px 6px; border-radius: 13px 13px 0 0; border-bottom: 1px solid var(--line);
+  background: var(--line);
+}
+/* 404 */
+.notfound .code { display: block; font-size: 14px; font-weight: 700; color: var(--accent); letter-spacing: .08em; margin-bottom: 12px; }

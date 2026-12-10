@@ -1,9 +1,11 @@
 // Everything the landing and /games/ list. Add a project here and both pages pick it
 // up. `url` is relative to the site root; a game in its own repo with GitHub Pages
-// on is served at /<repo-name>/.
+// on is served at /<repo-name>/. `image` is a 1200x630 screenshot in assets/previews/
+// (made by scripts/previews.sh); a card without one, or whose file is missing, shows text only.
 export const PROJECTS = [
   {
     id: 'mars-rover',
+    image: '/assets/previews/mars-rover.jpg',
     kind: 'game',
     title: 'Solar Rover',
     url: '/mars-rover/',
@@ -24,6 +26,7 @@ export const PROJECTS = [
   },
   {
     id: 'particles',
+    image: '/assets/previews/particles.jpg',
     kind: 'project',
     title: 'Particles — planets and a clock',
     url: '/particles/',
@@ -34,6 +37,7 @@ export const PROJECTS = [
   },
   {
     id: 'ski-map',
+    image: '/assets/previews/ski-map.jpg',
     kind: 'project',
     title: 'Ski Map — Bukovel, Drahobrat, GORO',
     url: '/ski-map/',
@@ -43,6 +47,7 @@ export const PROJECTS = [
   },
   {
     id: 'planner',
+    image: '/assets/previews/planner.jpg',
     kind: 'project',
     title: 'Day Planner',
     url: '/planner/',
