@@ -60,7 +60,7 @@ const DIFF = {
 };
 const LEGEND = ['novice', 'easy', 'intermediate', 'advanced', 'other'];
 const LIFT_COLOR = '#d9c84a';
-const BLD_DAY = '#d8d6d0', BLD_NIGHT = '#2f333b';
+const BLD_DAY = '#d8d6d0', BLD_NIGHT = '#59606d';
 const CABIN_SPACING = { gondola: 140, chair_lift: 60, mixed_lift: 80, drag_lift: 45, 't-bar': 45, platter: 45, magic_carpet: 25, rope_tow: 30 };
 const LIFT_SPEED = { gondola: 5, chair_lift: 4.5, mixed_lift: 5, drag_lift: 3, 't-bar': 3, platter: 3, magic_carpet: 1, rope_tow: 2 };
 const WIND_LIMIT = { gondola: 18, chair_lift: 15, mixed_lift: 16 };
