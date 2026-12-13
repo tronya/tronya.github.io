@@ -60,6 +60,7 @@ const DIFF = {
 };
 const LEGEND = ['novice', 'easy', 'intermediate', 'advanced', 'other'];
 const LIFT_COLOR = '#d9c84a';
+const BLD_DAY = '#d8d6d0', BLD_NIGHT = '#2f333b';
 const CABIN_SPACING = { gondola: 140, chair_lift: 60, mixed_lift: 80, drag_lift: 45, 't-bar': 45, platter: 45, magic_carpet: 25, rope_tow: 30 };
 const LIFT_SPEED = { gondola: 5, chair_lift: 4.5, mixed_lift: 5, drag_lift: 3, 't-bar': 3, platter: 3, magic_carpet: 1, rope_tow: 2 };
 const WIND_LIMIT = { gondola: 18, chair_lift: 15, mixed_lift: 16 };
@@ -92,6 +93,8 @@ try {
         { id: 'water', type: 'fill', source: 'streets', 'source-layer': 'water', paint: { 'fill-color': '#0c1d2b', 'fill-opacity': 0.62 } },
         { id: 'shade', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#2a2a2a' } },
         { id: 'roads', type: 'line', source: 'streets', 'source-layer': 'road', filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'street'], true, false], paint: { 'line-color': '#ffffff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.08, 14, 0.22], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.4, 15, 1.6] } },
+        // OSM buildings from Mapbox Streets, extruded to their height (taller default where OSM has none), snowy roofs.
+        { id: 'buildings', type: 'fill-extrusion', source: 'streets', 'source-layer': 'building', minzoom: 13, filter: ['all', ['!=', ['get', 'underground'], 'true'], ['!=', ['get', 'extrude'], 'false']], paint: { 'fill-extrusion-color': BLD_DAY, 'fill-extrusion-height': ['coalesce', ['get', 'height'], 7], 'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0], 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.92], 'fill-extrusion-vertical-gradient': true, 'fill-extrusion-ambient-occlusion-intensity': 0.35 } },
         { id: 'places', type: 'symbol', source: 'streets', 'source-layer': 'place_label', filter: ['match', ['get', 'type'], ['city', 'town', 'village'], true, false], layout: { 'text-field': ['get', 'name'], 'text-size': 11, 'text-font': ['DIN Pro Regular', 'Arial Unicode MS Regular'], 'text-offset': [0, 1.6] }, paint: { 'text-color': '#cfcfca', 'text-halo-color': 'rgba(0,0,0,.7)', 'text-halo-width': 1.2, 'text-opacity': 0.75 } },
       ],
     },
@@ -525,6 +528,7 @@ function applyLight() {
   map.setPaintProperty('sat', 'raster-brightness-max', night ? 0.3 : 0.78);
   map.setPaintProperty('sat', 'raster-saturation', night ? -0.95 : -0.82);
   map.setPaintProperty('shade', 'hillshade-highlight-color', night ? '#5a6478' : '#ffffff');
+  map.setPaintProperty('buildings', 'fill-extrusion-color', night ? BLD_NIGHT : BLD_DAY);
   map.setFog({ range: [1, 9], color: night ? '#0b0d12' : '#1a1c1f', 'high-color': night ? '#0d1220' : '#24272c', 'horizon-blend': 0.12, 'space-color': night ? '#05070c' : '#0d0e0f', 'star-intensity': night ? 0.5 : 0 });
   if (!ready) return;
   map.setPaintProperty('bk-piste', 'line-opacity', night ? ['case', ['==', ['get', 'lit'], true], 1, 0.4] : ['case', ['get', 'open'], 0.95, 0.35]);
