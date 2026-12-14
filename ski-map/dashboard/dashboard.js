@@ -6,7 +6,7 @@
 // - Sources: token, Mapbox, terrain, Open-Meteo, webcams, Overpass, data files.
 // - Build & cache: file sizes, service worker caches, the map's localStorage settings.
 // Everything shown comes from the data files and live requests; nothing is made up.
-import { RESORTS } from '../resorts.js';
+import { RESORTS, resortPath } from '../resorts.js';
 import { numberRuns } from '../runs.js';
 import { buildGraph, nearestNode } from '../route.js';
 
@@ -290,7 +290,7 @@ function renderKpis() {
   ];
   $('[data-kpis]').innerHTML = k.map(([cl, v, l]) => `<div class="kpi ${cl}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
 }
-const mapLink = (it) => (it?.kind === 'run' ? `${MAP_URL.pathname}?${new URLSearchParams({ ...(state.resort.id !== RESORTS[0].id && { resort: state.resort.id }), run: it.label })}` : it?.kind === 'lift' && it.ref ? `${MAP_URL.pathname}?${new URLSearchParams({ ...(state.resort.id !== RESORTS[0].id && { resort: state.resort.id }), lift: it.ref })}` : null);
+const mapLink = (it) => (it?.kind === 'run' ? `${resortPath(state.resort)}?${new URLSearchParams({ run: it.label })}` : it?.kind === 'lift' && it.ref ? `${resortPath(state.resort)}?${new URLSearchParams({ lift: it.ref })}` : null);
 function renderChecks() {
   const el = $('[data-pane="checks"]');
   const cats = [...new Set(state.issues.map((i) => i.cat))]; // issues are sorted by severity, so categories with errors come first
@@ -438,8 +438,7 @@ const PREVIEW = { device: 'phone', debug: true };
 function renderPreview() {
   const el = $('[data-pane="preview"]');
   const lite = localStorage.getItem('ski-map:lite') === 'on';
-  const q = new URLSearchParams({ ...(state.resort.id !== RESORTS[0].id && { resort: state.resort.id }), ...(PREVIEW.debug && { debug: '1' }) });
-  const src = `${MAP_URL.pathname}?${q}`;
+  const src = resortPath(state.resort) + (PREVIEW.debug ? '?debug=1' : '');
   const [w, h, scale] = PREVIEW.device === 'phone' ? [390, 844, 1] : PREVIEW.device === 'tablet' ? [820, 1180, 0.6] : [1440, 900, 0.55];
   el.innerHTML = `<div class="bar">
       ${[['phone', 'Телефон 390×844'], ['tablet', 'Планшет 820×1180'], ['desktop', 'Десктоп 1440×900']].map(([k, l]) => `<button data-device="${k}" aria-pressed="${PREVIEW.device === k}">${l}</button>`).join('')}
@@ -533,9 +532,9 @@ async function renderBuild() {
 function renderHeader() {
   const r = state.resort;
   $('[data-resorts]').innerHTML = RESORTS.map((x) => `<button data-resort="${x.id}" aria-pressed="${x.id === r.id}">${esc(x.name)}</button>`).join('');
-  const q = r.id !== RESORTS[0].id ? `?resort=${r.id}` : '';
+  const map = resortPath(r);
   const c = r.view?.center || [(state.bbox?.[0] + state.bbox?.[2]) / 2, (state.bbox?.[1] + state.bbox?.[3]) / 2];
-  $('[data-links]').innerHTML = `<a href="${MAP_URL.pathname}${q}" target="_blank">Мапа ↗</a><a href="${MAP_URL.pathname}${q}${q ? '&' : '?'}debug=1" target="_blank">Мапа ?debug=1 ↗</a>`
+  $('[data-links]').innerHTML = `<a href="${map}" target="_blank">Мапа ↗</a><a href="${map}?debug=1" target="_blank">Мапа ?debug=1 ↗</a>`
     + (state.bbox ? `<a href="https://www.openstreetmap.org/edit#map=15/${c[1].toFixed(4)}/${c[0].toFixed(4)}" target="_blank">Редагувати OSM ↗</a><a href="https://www.opensnowmap.org/?zoom=14&lat=${c[1].toFixed(4)}&lon=${c[0].toFixed(4)}" target="_blank">OpenSnowMap ↗</a>` : '');
 }
 function showTab(t) {
