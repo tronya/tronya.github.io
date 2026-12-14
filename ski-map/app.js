@@ -80,17 +80,24 @@ try {
   if (!TOKEN) throw new Error(T('No Mapbox token. Set MAPBOX_TOKEN in .env (locally) or in the repo Actions secrets.'));
   mapboxgl.accessToken = TOKEN;
   if (!mapboxgl.supported || !mapboxgl.supported()) throw new Error(T('WebGL is not available in this browser.'));
+  // Phones run out of GPU memory after some zooming and panning (3D terrain, satellite, buildings, trees), and then
+  // the map freezes. So on a phone: draw at most 2x pixels (iPhones are 3x: the canvas alone is 2.25 times bigger),
+  // keep fewer old tiles around after the camera moves on, and let the hillshade share the terrain's elevation tiles.
+  if (PHONE && window.devicePixelRatio > 2) {
+    try { Object.defineProperty(window, 'devicePixelRatio', { get: () => 2, configurable: true }); } catch {}
+  }
   map = new mapboxgl.Map({
     container: 'map',
     ...VIEW,
     antialias: !PHONE && !lite,
+    ...(PHONE ? { maxTileCacheSize: 12 } : {}),
     style: {
       version: 8,
       glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf',
       sources: {
         sat: { type: 'raster', url: 'mapbox://mapbox.satellite', tileSize: 512 },
         dem: { type: 'raster-dem', url: 'mapbox://mapbox.mapbox-terrain-dem-v1', tileSize: 512, maxzoom: 14 },
-        shade: { type: 'raster-dem', url: 'mapbox://mapbox.mapbox-terrain-dem-v1', tileSize: 512, maxzoom: 14 },
+        ...(PHONE ? {} : { shade: { type: 'raster-dem', url: 'mapbox://mapbox.mapbox-terrain-dem-v1', tileSize: 512, maxzoom: 14 } }),
         streets: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' },
       },
       layers: [
@@ -98,7 +105,7 @@ try {
         { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-saturation': -0.82, 'raster-contrast': 0.18, 'raster-brightness-max': 0.78, 'raster-brightness-min': 0.04 } },
         { id: 'green', type: 'fill', source: 'streets', 'source-layer': 'landuse', filter: ['match', ['get', 'class'], ['agriculture', 'grass', 'park', 'wood', 'scrub'], true, false], paint: { 'fill-color': '#7c9a3a', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.1, 13, 0.18] } },
         { id: 'water', type: 'fill', source: 'streets', 'source-layer': 'water', paint: { 'fill-color': '#0c1d2b', 'fill-opacity': 0.62 } },
-        { id: 'shade', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#2a2a2a' } },
+        { id: 'shade', type: 'hillshade', source: PHONE ? 'dem' : 'shade', paint: { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#2a2a2a' } },
         { id: 'roads', type: 'line', source: 'streets', 'source-layer': 'road', filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'street'], true, false], paint: { 'line-color': '#ffffff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.08, 14, 0.22], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.4, 15, 1.6] } },
         // OSM buildings from Mapbox Streets, extruded to their height (taller default where OSM has none), snowy roofs.
         { id: 'buildings', type: 'fill-extrusion', source: 'streets', 'source-layer': 'building', minzoom: 13, filter: ['all', ['!=', ['get', 'underground'], 'true'], ['!=', ['get', 'extrude'], 'false']], paint: { 'fill-extrusion-color': BLD_DAY, 'fill-extrusion-height': ['coalesce', ['get', 'height'], 7], 'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0], 'fill-extrusion-opacity': BLD_OPACITY, 'fill-extrusion-vertical-gradient': true, 'fill-extrusion-ambient-occlusion-intensity': 0.35 }, layout: { visibility: buildingsOn ? 'visible' : 'none' } },
@@ -111,6 +118,19 @@ try {
     if (/401|403|access token|Unauthorized|Forbidden/i.test(msg)) showFail(T('Mapbox refused the token. Check that it is valid and allowed for this URL.'));
   });
   map.on('style.load', setupMap);
+  // If the phone still takes the GPU away, the map would stay frozen: Mapbox can't always get it back, so reload the page.
+  map.on('webglcontextlost', () => {
+    toast(T('The map ran out of memory and is reloading…'));
+    let back = false;
+    map.once('webglcontextrestored', () => (back = true));
+    setTimeout(() => {
+      if (back) return;
+      // Once a minute at most, so a phone that can't cope never ends up reloading over and over.
+      let lastReload = 0;
+      try { lastReload = +sessionStorage.getItem('ski-map:gpu-reload') || 0; sessionStorage.setItem('ski-map:gpu-reload', Date.now()); } catch {}
+      if (Date.now() - lastReload > 60e3) location.reload();
+    }, 2500);
+  });
   winter = createWinter(map);
   createDebugOverlay(map, fps);
   if (DEBUG) window.skiMap = map; // for poking at it from the console

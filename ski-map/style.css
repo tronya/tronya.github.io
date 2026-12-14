@@ -41,6 +41,9 @@ body { font: 13px/1.4 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -
 button { font: inherit; color: inherit; }
 
 #map { position: absolute; inset: 0; }
+/* iPhone home-screen app (the status bar sits over the page): there 100% stops a status bar short of the bottom
+   and leaves an empty strip under the map; 100vh is the whole screen. body anchors every panel to that height. */
+@media (display-mode: standalone) { html, body { height: 100vh; } body { position: relative; } }
 .vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 45% 40%, transparent 55%, rgba(0,0,0,.45)); }
 
 .glass {

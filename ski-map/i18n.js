@@ -129,6 +129,7 @@ const UK = {
   // toasts
   'Location is blocked for this site. Allow it in the browser settings.': 'Геолокацію для цього сайту заблоковано. Дозволь її в налаштуваннях браузера.',
   'Could not get your location.': 'Не вдалося визначити, де ти.',
+  'The map ran out of memory and is reloading…': 'Мапі забракло пам’яті, перезавантажуємо…',
   'Slow device ({n} fps): decorations and 3D buildings off. Turn them back on in the menu.': 'Пристрій не встигає ({n} к/с): прикраси й 3D-будинки вимкнено. Увімкнути знову можна в меню.',
   'Happy New Year! 🎆': 'З Новим роком! 🎆',
   // resort card

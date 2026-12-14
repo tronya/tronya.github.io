@@ -4,7 +4,7 @@
 //   On localhost it is network first, so a reload always shows the latest code while working on it.
 // - /config.js (map token): network first.
 // - Mapbox GL JS/CSS: the URL carries the version, so cache first.
-const CACHE = 'ski-map-v15';
+const CACHE = 'ski-map-v17';
 const MAPBOX_LIB = ['https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js', 'https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css'];
 const SHELL = [
   './', './index.html', './app.js', './route.js', './lifts3d.js', './winter.js', './day.js', './perf.js', './i18n.js', './runs.js', './resorts.js', './models/spruce.glb', './style.css', './manifest.webmanifest',
