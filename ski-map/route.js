@@ -32,7 +32,7 @@ export function buildGraph(data) {
     if (f.geometry.type !== 'LineString') continue;
     const cs = f.geometry.coordinates;
     if (p.kind === 'piste' && (p.piste_type || 'downhill') === 'downhill') {
-      const item = { kind: 'piste', name: p.name || (p.ref ? `Run ${p.ref}` : null), diff: p.diff || p.difficulty || 'other' };
+      const item = { kind: 'piste', name: p.label ? `Run ${p.label}${p.name && p.name !== p.label ? ` · ${p.name}` : ''}` : p.name || (p.ref ? `Run ${p.ref}` : null), diff: p.diff || p.difficulty || 'other' };
       const ref = items.push(item) - 1;
       const speed = SKI_SPEED[item.diff] || 6;
       for (let i = 1; i < cs.length; i++) {
@@ -41,7 +41,8 @@ export function buildGraph(data) {
       }
     } else if (p.kind === 'lift' && cs.length >= 2) {
       const type = p.lift_type || 'chair_lift';
-      const item = { kind: 'lift', name: p.name || (p.ref ? `Lift ${p.ref}` : null), type };
+      const n = p.name || p.ref;
+      const item = { kind: 'lift', name: !n ? null : /^\d+\w?$/.test(n) ? `Lift ${n}` : n, type };
       const ref = items.push(item) - 1;
       let len = 0;
       for (let i = 1; i < cs.length; i++) len += dist(cs[i - 1], cs[i]);
@@ -81,7 +82,9 @@ export function nearestNode(g, at, maxM = 400) {
 }
 
 // maxDiff: 'easy' | 'intermediate' | 'advanced'. Runs above it (and unrated or freeride runs below 'advanced') are skipped.
+// `to` is one node or several (e.g. every start of a run): the route goes to the cheapest one to reach.
 export function findRoute(g, from, to, maxDiff = 'advanced') {
+  const targets = new Set([].concat(to));
   const limit = RANK[maxDiff] ?? 3;
   const allowed = (e) => {
     if (e.kind !== 'piste') return true;
@@ -94,19 +97,20 @@ export function findRoute(g, from, to, maxDiff = 'advanced') {
   cost[from] = 0;
   const push = (x) => { heap.push(x); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  let end = -1;
   while (heap.length) {
     const [c, u] = pop();
     if (c > cost[u]) continue;
-    if (u === to) break;
+    if (targets.has(u)) { end = u; break; }
     for (const e of g.edges[u]) {
       if (!allowed(e)) continue;
       const nc = c + e.cost;
       if (nc < cost[e.to]) { cost[e.to] = nc; prev[e.to] = u; via[e.to] = e; push([nc, e.to]); }
     }
   }
-  if (!Number.isFinite(cost[to])) return null;
+  if (end < 0) return null;
   const path = [];
-  for (let v = to; v !== from; v = prev[v]) path.push({ node: v, edge: via[v] });
+  for (let v = end; v !== from; v = prev[v]) path.push({ node: v, edge: via[v] });
   path.reverse();
   // Merge consecutive edges of the same run or lift into steps.
   const steps = [];
@@ -120,5 +124,5 @@ export function findRoute(g, from, to, maxDiff = 'advanced') {
   }
   // Drop tiny walks between pieces of the same thing; label steps.
   const out = steps.filter((s) => !(s.kind === 'walk' && s.len < 8)).map((s) => ({ ...s, item: s.ref != null ? g.items[s.ref] : null }));
-  return { time: cost[to], len: out.reduce((a, s) => a + s.len, 0), steps: out, coords };
+  return { end, time: cost[end], len: out.reduce((a, s) => a + s.len, 0), steps: out, coords };
 }

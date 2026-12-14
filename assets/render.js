@@ -4,7 +4,8 @@ const KIND = { game: 'Game', project: 'Project' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function card(p) {
-  return `<article class="card">
+  return `<article class="card${p.image ? ' has-shot' : ''}">
+    ${p.image ? `<img class="shot" src="${p.image}" alt="" loading="lazy" width="1200" height="630" onerror="this.remove()">` : ''}
     <span class="kind">${KIND[p.kind] || p.kind} · ${p.year}</span>
     <h3>${esc(p.title)}</h3>
     <p>${esc(p.blurb)}</p>

@@ -11,7 +11,7 @@ const M = 111320; // metres per degree of latitude
 const RAD = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-const PHONE = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4;
+import { PHONE } from './perf.js';
 // Skiers are off for now (they did not look good); set skiers > 0 to bring them back.
 const BUDGET = PHONE
   ? { trees: 700, lit: 50, skiers: 0, huts: 8, stars: 1500, spark: 34, fps: 30, dpr: 1.5, skierMs: 80, mist: 6 }
@@ -106,8 +106,45 @@ const PUFF_NIGHT = sprite(64, [[0, 'rgba(150,158,172,1)'], [0.5, 'rgba(130,138,1
 const WARM = sprite(64, [[0, 'rgba(255,200,110,.9)'], [0.4, 'rgba(255,170,80,.35)'], [1, 'rgba(255,150,60,0)']]);
 const GLOW_SUN = sprite(256, [[0, 'rgba(255,250,230,1)'], [0.08, 'rgba(255,240,200,.95)'], [0.2, 'rgba(255,214,150,.35)'], [0.55, 'rgba(255,190,120,.08)'], [1, 'rgba(255,180,110,0)']]);
 const GLOW_MOON = sprite(128, [[0, 'rgba(200,215,255,.35)'], [0.4, 'rgba(170,190,240,.12)'], [1, 'rgba(150,170,230,0)']]);
-const CLOUD_DAY = sprite(128, [[0, 'rgba(205,211,220,.55)'], [0.6, 'rgba(195,202,212,.22)'], [1, 'rgba(190,198,210,0)']]);
-const CLOUD_NIGHT = sprite(128, [[0, 'rgba(70,78,96,.6)'], [0.6, 'rgba(60,68,86,.25)'], [1, 'rgba(55,62,80,0)']]);
+// Clouds: each sprite is a heap of soft puffs, domed in the middle with a flat base, lit from above
+// (bright tops, grey-blue undersides), so they read as cumulus and not as round blots.
+function cloudSprite(night, seed) {
+  let x = seed * 9301 + 49297;
+  const r01 = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+  const W = 320, H = 140, base = H * 0.78;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const n = 26 + Math.floor(r01() * 14);
+  for (let i = 0; i < n; i++) {
+    const u = 0.12 + r01() * 0.76;                       // across the cloud
+    const dome = Math.sin(u * Math.PI) ** 1.4;            // taller in the middle
+    const r = (10 + r01() * 16) * (0.6 + dome * 0.9);
+    const cx = u * W, cy = base - r * 0.55 - dome * r01() * H * 0.42;
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+    gr.addColorStop(0, 'rgba(255,255,255,.55)');
+    gr.addColorStop(0.55, 'rgba(255,255,255,.32)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(cx, cy, r, 0, 2 * Math.PI); g.fill();
+  }
+  // Light from above: colour the white puffs with a top-to-bottom gradient.
+  g.globalCompositeOperation = 'source-atop';
+  const sh = g.createLinearGradient(0, 0, 0, base + 10);
+  if (night) { sh.addColorStop(0, 'rgb(112,122,146)'); sh.addColorStop(1, 'rgb(46,52,68)'); }
+  else { sh.addColorStop(0, 'rgb(252,252,250)'); sh.addColorStop(0.55, 'rgb(226,230,236)'); sh.addColorStop(1, 'rgb(150,160,178)'); }
+  g.fillStyle = sh;
+  g.fillRect(0, 0, W, H);
+  // Soften the flat base so it fades into haze.
+  g.globalCompositeOperation = 'destination-out';
+  const fade = g.createLinearGradient(0, base - 14, 0, base + 8);
+  fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = fade;
+  g.fillRect(0, base - 14, W, H - base + 14);
+  return c;
+}
+const CLOUDS_DAY = Array.from({ length: 6 }, (_, i) => cloudSprite(false, i + 1));
+const CLOUDS_NIGHT = Array.from({ length: 6 }, (_, i) => cloudSprite(true, i + 1));
 function moonSprite(lit, waxing) {
   const s = 64, c = document.createElement('canvas');
   c.width = c.height = s;
@@ -358,7 +395,7 @@ export function createWinter(map) {
   const rnd = Math.random;
   // Only a low strip of sky is ever on screen (the map tilts at most 85°), so stars crowd near the horizon.
   const stars = Array.from({ length: BUDGET.stars }, () => ({ az: rnd() * 360, alt: 0.3 + rnd() ** 1.4 * 30, s: 0.5 + rnd() ** 3 * 1.4, a: 0.35 + rnd() * 0.65, w: 1 + rnd() * 3, ph: rnd() * 6.3, blue: rnd() < 0.3 }));
-  const clouds = Array.from({ length: 40 }, () => ({ az: rnd() * 360, alt: 0.6 + rnd() * 5, w: 4 + rnd() * 8, h: 0.3 + rnd() * 0.25, on: rnd() }));
+  const clouds = Array.from({ length: 40 }, (_, i) => ({ az: rnd() * 360, alt: 0.4 + rnd() * 4, w: 5 + rnd() * 9, h: 0.4 + rnd() * 0.12, on: rnd(), v: i % 6, a: 0.75 + rnd() * 0.25 }));
   let moonImg = null, moonKey = '';
 
   const mpp = (z) => (40075016.686 * Math.cos(lat * RAD)) / (512 * 2 ** z); // metres per pixel at zoom z
@@ -740,15 +777,15 @@ export function createWinter(map) {
     const n = code >= 45 ? 1 : code === 3 ? 0.8 : code === 2 ? 0.5 : code === 1 ? 0.2 : 0; // share of the clouds shown
     if (n) {
       g.globalCompositeOperation = 'source-over';
-      const drift = (t * (weather?.wind ?? 3) * 0.04) % 360, img = night ? CLOUD_NIGHT : CLOUD_DAY;
+      const drift = (t * (weather?.wind ?? 3) * 0.04) % 360, imgs = night ? CLOUDS_NIGHT : CLOUDS_DAY;
       for (const cl of clouds) {
         if (cl.on >= n) continue;
         const p = skyXY(cl.az + drift, clip(cl.alt));
         if (!p) continue;
         const w = cam.f * Math.tan(cl.w * RAD), h = w * cl.h;
         if (p.x + w < 0 || p.x - w > W) continue;
-        g.globalAlpha = 0.9 * fadeAt(p.y - h * 0.3);
-        g.drawImage(img, p.x - w, p.y - h, w * 2, h * 2);
+        g.globalAlpha = cl.a * fadeAt(p.y - h * 0.3);
+        g.drawImage(imgs[cl.v], p.x - w, p.y - h * 1.56, w * 2, h * 2); // the sprite's base (78% down) sits on the cloud's altitude
       }
     }
     g.globalAlpha = 1;
@@ -925,5 +962,6 @@ export function createWinter(map) {
     setWeather(w) { weather = w; },
     setEnabled(on) { enabled = on; applyEnabled(); },
     get fireworks() { return fireworksOn(); },
+    get introRunning() { return !!intro; },
   };
 }

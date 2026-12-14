@@ -72,6 +72,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # Like GitHub Pages: a missing page shows the site's 404.html.
+    def send_error(self, code, message=None, explain=None):
+        page = os.path.join(ROOT, "404.html")
+        if code != 404 or self.command != "GET" or not os.path.exists(page):
+            return super().send_error(code, message, explain)
+        body = open(page, "rb").read()
+        self.send_response(404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
     # Local dev: make the browser check every file again, so a changed page shows on a normal reload.
     def send_header(self, key, value):
         if key.lower() == "cache-control":
