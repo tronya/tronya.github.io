@@ -17,3 +17,6 @@ planner/calendar.ics
 
 # Python
 __pycache__/
+
+# Built at deploy time from the pages (scripts/sitemap.py)
+sitemap.xml

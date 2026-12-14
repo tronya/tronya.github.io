@@ -30,9 +30,25 @@ jobs:
       - name: Build config.js from Actions secrets and variables
         env:
           MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
+          GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
         run: |
           [ -n "$MAPBOX_TOKEN" ] || echo "::warning::MAPBOX_TOKEN secret is not set; /ski-map/ will show no map"
+          [ -n "$GA_MEASUREMENT_ID" ] || echo "::warning::GA_MEASUREMENT_ID variable is not set; no Google Analytics"
           python3 scripts/site_config.py > config.js
+
+      - name: Build sitemap.xml for search engines
+        run: python3 scripts/sitemap.py > sitemap.xml
+
+      - name: Google Search Console verification file
+        env:
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+        run: |
+          name="${GOOGLE_SITE_VERIFICATION%.html}"
+          if [[ "$name" =~ ^google[0-9a-f]+$ ]]; then
+            echo "google-site-verification: $name.html" > "$name.html"
+          elif [ -n "$name" ]; then
+            echo "::warning::GOOGLE_SITE_VERIFICATION should look like google1234abcd.html"
+          fi
 
       - name: Remove repo-only files
         run: rm -rf .git .github .env.example serve.py scripts

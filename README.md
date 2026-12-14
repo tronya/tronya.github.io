@@ -14,9 +14,15 @@ settings: you add them on the page (Calendar button), and they stay in that brow
 | Name | Used by | Locally (`.env`) | GitHub (Settings → Secrets and variables → Actions) |
 |---|---|---|---|
 | `MAPBOX_TOKEN` | `/ski-map/` | yes | **Secret** |
+| `GA_MEASUREMENT_ID` | every page (Google Analytics 4, `G-...`) | optional (hits go to DebugView) | **Variable** |
+| `GOOGLE_SITE_VERIFICATION` | deploy: Search Console file `google….html` | no | **Variable** |
 | `PORT` | `serve.py` | optional (5180) | no |
 
 Locally: `cp .env.example .env`, fill it in, run `python3 serve.py` and open http://localhost:5180/
+
+Search engines: `robots.txt` allows everything and points to `sitemap.xml`, which the deploy
+builds from the pages (`scripts/sitemap.py`; `serve.py` serves it locally too). A page with
+`<meta name="robots" content="noindex">` is left out.
 
 Deploys run from `.github/workflows/pages.yml` (Settings → Pages → Source: GitHub Actions).
 To add a new setting: put its name in `PUBLIC` in `scripts/site_config.py` (only if the
