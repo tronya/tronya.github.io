@@ -1,4 +1,4 @@
-// Ski map (Bukovel, Drahobrat, GORO): real pistes and lifts from OpenStreetMap (pistes.geojson, ODbL) on a 3D
+// Ski map (Bukovel, Drahobrat, GORO, Plai, Pylypets): real pistes and lifts from OpenStreetMap (pistes.geojson, ODbL) on a 3D
 // Mapbox map. Only real data: OpenStreetMap, the terrain, Open-Meteo weather. Nothing is simulated (no queues or lift status).
 
 // Mapbox token comes from MAPBOX_TOKEN: the Actions secret on deploy, .env locally (via serve.py).
@@ -11,6 +11,8 @@ import { createWinter } from './winter.js';
 import { createDay } from './day.js';
 import { PHONE, DEBUG, createFpsMeter, watchSlow, createDebugOverlay } from './perf.js';
 import { T, TN, LANG, LOCALE, setLang, translateDom } from './i18n.js';
+import { numberRuns } from './runs.js';
+import { RESORTS } from './resorts.js';
 
 translateDom();
 
@@ -18,32 +20,7 @@ const $ = (s) => document.querySelector(s);
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-// One map, several resorts. Data: OpenStreetMap via scripts/osm_pistes.py. `view` is optional:
-// without it the camera frames the resort's runs and looks up its longest lift.
-const RESORTS = [
-  { id: 'bukovel', name: 'Bukovel', file: './pistes.geojson', view: { center: [24.396, 48.361], zoom: 13.2, pitch: 60, bearing: 160 },
-    links: [['Ski passes & prices', 'https://bukovel.com/en/skipass'], ['Live webcams', 'https://bukovel.com/en/cams'], ['Official website', 'https://bukovel.com/en']],
-    // Route targets besides runs: places at a lift's bottom or top station, and the two main parkings as OpenStreetMap names them.
-    liftPlaces: [
-      { name: 'Centre', lift: '2', end: 'bottom' },
-      { name: 'Hora Dovha', lift: '12', end: 'top' },
-    ],
-    places: [
-      { name: 'Parking №1', at: [24.41785, 48.35331] },
-      { name: 'Parking №2', at: [24.40826, 48.35971] },
-    ],
-    // Resort webcams, as listed on bukovel.com/en/cams (snapshot images refresh there; the live stream opens on their site).
-    cams: [
-      { name: 'Lift 5, top station', at: [24.385083, 48.361277], url: 'https://bukovel.com/en/cams/vitiag-5', img: 'https://bukovel.com/media/cams_th/08_full.jpg' },
-      { name: 'Lake of Youth', at: [24.403516, 48.368523], url: 'https://bukovel.com/en/cams/kolesu-ogliadu-baseini-akvaparku', img: 'https://bukovel.com/media/cams_th/28_full.jpg' },
-    ] },
-  { id: 'drahobrat', name: 'Drahobrat', file: './resorts/drahobrat.geojson',
-    about: 'Lifts here belong to several hotels and operators, so there is no single official site or ski pass.',
-    links: [['Snow forecast', 'https://www.snow-forecast.com/resorts/Drahobrat']] },
-  { id: 'goro', name: 'GORO', file: './resorts/goro.geojson', note: 'GORO Mountain Resort is under construction. The map shows what OpenStreetMap has today.',
-    about: 'Being built on the old Zakhar Berkut slopes near Slavske. No ski passes on sale yet.',
-    links: [['Official website', 'https://www.gororesort.com/en.html'], ['About the project', 'https://okko-group.com.ua/en/companies/goro-mountain-resort']] },
-];
+// One map, several resorts: see resorts.js.
 const pickResort = (id) => RESORTS.find((r) => r.id === id) || RESORTS[0];
 let resort = pickResort(new URLSearchParams(location.search).get('resort'));
 let VIEW = resort.view || RESORTS[0].view;
@@ -212,29 +189,7 @@ async function load(r = resort) {
 }
 
 /* ---------- run numbers ---------- */
-// Every run gets a number to find and follow it by. The resort's own number (OSM ref, or a short name like "E")
-// where OpenStreetMap has it, written in Latin letters; otherwise "#1", "#2"... in OSM id order (stable between visits).
-// Runs that OSM maps as an area (a closed outline) become a faint fill: as a line the outline looked like 2–3 parallel runs.
-const LATIN = { А: 'A', В: 'B', С: 'C', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', Т: 'T', Х: 'X', І: 'I' };
-const latin = (s) => String(s).trim().replace(/[АВСЕКМНОРТХІ]/g, (c) => LATIN[c]);
-const osmNum = (f) => parseInt(String(f.properties.osm_id || '').split('/')[1], 10) || 0;
-function numberRuns(d) {
-  if (d.numbered) return;
-  d.numbered = true;
-  const runs = [];
-  for (const f of d.features) {
-    if (f.properties.kind !== 'piste' || f.geometry.type !== 'LineString') continue;
-    const c = f.geometry.coordinates, a = c[0], b = c[c.length - 1];
-    if (c.length > 3 && a[0] === b[0] && a[1] === b[1]) { f.properties.kind = 'piste-area'; f.geometry = { type: 'Polygon', coordinates: [c] }; }
-    else runs.push(f);
-  }
-  let n = 0;
-  for (const f of runs.sort((x, y) => osmNum(x) - osmNum(y))) {
-    const p = f.properties, nm = p.name?.trim();
-    const code = p.ref || (nm && /^[0-9A-ZА-ЯІЇЄ*/]{1,9}$/u.test(nm) ? nm : null); // short codes like "E" or "1E/2A"
-    p.label = code ? latin(code) : `#${++n}`;
-  }
-}
+// numberRuns lives in runs.js, shared with the dashboard.
 
 /* ---------- 3D lifts and lamps ---------- */
 const empty = () => ({ type: 'FeatureCollection', features: [] });
@@ -349,7 +304,7 @@ function addLayers() {
   ready = true;
   nightShown = null; // the layers are new, so apply the lighting to them even if it hasn't changed
   applyLight();
-  winter?.startIntro(VIEW); // slow orbit around the resort when the map opens
+  if (!focusFromUrl()) winter?.startIntro(VIEW); // slow orbit around the resort when the map opens
 }
 
 // Distance in screen pixels from a point to a line given in lng/lat.
@@ -1082,6 +1037,23 @@ sheetEl.addEventListener('click', (e) => {
     map?.once('moveend', () => camPopup(c));
   }
 });
+
+// Deep link from the dashboard: ?run=7A or ?lift=2 flies there instead of the opening orbit (once per page load).
+let urlFocusDone = false;
+function focusFromUrl() {
+  if (urlFocusDone) return false;
+  urlFocusDone = true;
+  const q = new URLSearchParams(location.search), runQ = q.get('run'), liftQ = q.get('lift');
+  if (runQ) {
+    const r = runList().find((x) => x.label.toLowerCase() === runQ.toLowerCase());
+    if (r) { map.jumpTo(VIEW); flyToCoords(r.coords); return true; }
+  }
+  if (liftQ) {
+    const l = lifts.find((x) => String(x.ref ?? x.key).toLowerCase() === liftQ.toLowerCase());
+    if (l) { map.jumpTo(VIEW); flyToCoords(l.geo.path, () => popup(l.pointAt(l.geo.length / 2), liftPopup(l) + profileHTML(profile(l.geo.path), LIFT_COLOR))); return true; }
+  }
+  return false;
+}
 
 /* ---------- webcams on the map ---------- */
 let camMarkers = [];
