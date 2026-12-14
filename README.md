@@ -24,6 +24,10 @@ Search engines: `robots.txt` allows everything and points to `sitemap.xml`, whic
 builds from the pages (`scripts/sitemap.py`; `serve.py` serves it locally too). A page with
 `<meta name="robots" content="noindex">` is left out.
 
+Resort pages `/bukovel/`, `/drahobrat/`, `/goro/` are plain Ukrainian text for search: runs and lifts
+from the ski map's OpenStreetMap data, with a button to the 3D map. They are generated: after the map
+data changes, run `python3 scripts/resort_pages.py` and commit the result.
+
 Deploys run from `.github/workflows/pages.yml` (Settings → Pages → Source: GitHub Actions).
 To add a new setting: put its name in `PUBLIC` in `scripts/site_config.py` (only if the
 browser needs it), in `.env.example`, and in the workflow's `env:`; read it as `config.NAME`.
