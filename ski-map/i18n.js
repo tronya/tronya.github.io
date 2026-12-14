@@ -53,6 +53,8 @@ const UK = {
   Bukovel: 'Буковель',
   Drahobrat: 'Драгобрат',
   GORO: 'GORO',
+  Plai: 'Плай',
+  Pylypets: 'Пилипець',
   'Ski passes & prices': 'Ски-паси й ціни',
   'Live webcams': 'Вебкамери наживо',
   'Official website': 'Офіційний сайт',
