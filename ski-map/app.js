@@ -1,5 +1,5 @@
 // Ski map (Bukovel, Drahobrat, GORO): real pistes and lifts from OpenStreetMap (pistes.geojson, ODbL) on a 3D
-// Mapbox map, with simulated lift status (wind holds, queues) in the lift popups.
+// Mapbox map. Only real data: OpenStreetMap, the terrain, Open-Meteo weather. Nothing is simulated (no queues or lift status).
 
 // Mapbox token comes from MAPBOX_TOKEN: the Actions secret on deploy, .env locally (via serve.py).
 const config = await import('../config.js').then((m) => m.default || {}, () => ({}));
@@ -9,6 +9,10 @@ import { buildGraph, findRoute, nearestNode } from './route.js';
 import { LIFT_3D, liftParts, cabinParts, lampParts } from './lifts3d.js';
 import { createWinter } from './winter.js';
 import { createDay } from './day.js';
+import { PHONE, DEBUG, createFpsMeter, watchSlow, createDebugOverlay } from './perf.js';
+import { T, TN, LANG, LOCALE, setLang, translateDom } from './i18n.js';
+
+translateDom();
 
 const $ = (s) => document.querySelector(s);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -18,7 +22,21 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // without it the camera frames the resort's runs and looks up its longest lift.
 const RESORTS = [
   { id: 'bukovel', name: 'Bukovel', file: './pistes.geojson', view: { center: [24.396, 48.361], zoom: 13.2, pitch: 60, bearing: 160 },
-    links: [['Ski passes & prices', 'https://bukovel.com/en/skipass'], ['Live webcams', 'https://bukovel.com/en/cams'], ['Official website', 'https://bukovel.com/en']] },
+    links: [['Ski passes & prices', 'https://bukovel.com/en/skipass'], ['Live webcams', 'https://bukovel.com/en/cams'], ['Official website', 'https://bukovel.com/en']],
+    // Route targets besides runs: places at a lift's bottom or top station, and the two main parkings as OpenStreetMap names them.
+    liftPlaces: [
+      { name: 'Centre', lift: '2', end: 'bottom' },
+      { name: 'Hora Dovha', lift: '12', end: 'top' },
+    ],
+    places: [
+      { name: 'Parking №1', at: [24.41785, 48.35331] },
+      { name: 'Parking №2', at: [24.40826, 48.35971] },
+    ],
+    // Resort webcams, as listed on bukovel.com/en/cams (snapshot images refresh there; the live stream opens on their site).
+    cams: [
+      { name: 'Lift 5, top station', at: [24.385083, 48.361277], url: 'https://bukovel.com/en/cams/vitiag-5', img: 'https://bukovel.com/media/cams_th/08_full.jpg' },
+      { name: 'Lake of Youth', at: [24.403516, 48.368523], url: 'https://bukovel.com/en/cams/kolesu-ogliadu-baseini-akvaparku', img: 'https://bukovel.com/media/cams_th/28_full.jpg' },
+    ] },
   { id: 'drahobrat', name: 'Drahobrat', file: './resorts/drahobrat.geojson',
     about: 'Lifts here belong to several hotels and operators, so there is no single official site or ski pass.',
     links: [['Snow forecast', 'https://www.snow-forecast.com/resorts/Drahobrat']] },
@@ -51,16 +69,27 @@ function pointAt(l, d) {
 }
 
 const DIFF = {
-  novice:       { label: 'Novice',       color: '#8fd18b' },
-  easy:         { label: 'Easy',         color: '#4f8dff' },
-  intermediate: { label: 'Intermediate', color: '#ff5a4f' },
-  advanced:     { label: 'Advanced',     color: '#f2f2ee' }, // black runs, drawn light on the dark map
-  expert:       { label: 'Expert',       color: '#f2f2ee' },
-  freeride:     { label: 'Freeride',     color: '#e98a4f' },
-  other:        { label: 'Other',        color: '#9a9a96' },
+  novice:       { label: T('Novice'),       en: 'Novice',       color: '#8fd18b' },
+  easy:         { label: T('Easy'),         en: 'Easy',         color: '#4f8dff' },
+  intermediate: { label: T('Intermediate'), en: 'Intermediate', color: '#ff5a4f' },
+  advanced:     { label: T('Advanced'),     en: 'Advanced',     color: '#f2f2ee' }, // black runs, drawn light on the dark map
+  expert:       { label: T('Expert'),       en: 'Expert',       color: '#f2f2ee' },
+  freeride:     { label: T('Freeride'),     en: 'Freeride',     color: '#e98a4f' },
+  other:        { label: T('Other'),        en: 'Other',        color: '#9a9a96' },
 };
 const LEGEND = ['novice', 'easy', 'intermediate', 'advanced', 'other'];
 const LIFT_COLOR = '#d9c84a';
+// Lite mode (slow phones, see perf.js): no antialiasing. Turned on automatically (it also switches buildings and decorations off).
+let lite = false;
+try { lite = localStorage.getItem('ski-map:lite') === 'on'; } catch {}
+// On/off settings from the menu, remembered per browser.
+const setting = (k, def) => { try { const v = localStorage.getItem(`ski-map:${k}`); return v == null ? def : v === 'on'; } catch { return def; } };
+const saveSetting = (k, on) => { try { localStorage.setItem(`ski-map:${k}`, on ? 'on' : 'off'); } catch {} };
+const BLD_OPACITY = ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.92];
+let buildingsOn = setting('buildings', true), lifts3dOn = setting('lifts3d', true);
+let menuReady = false; // the menu below draws itself once all the settings it shows exist
+const CABIN_MS = PHONE ? 200 : 100; // how often moving cabins are sent to the map (each send redraws it)
+const BLD_DAY = '#d8d6d0', BLD_NIGHT = '#59606d';
 const CABIN_SPACING = { gondola: 140, chair_lift: 60, mixed_lift: 80, drag_lift: 45, 't-bar': 45, platter: 45, magic_carpet: 25, rope_tow: 30 };
 const LIFT_SPEED = { gondola: 5, chair_lift: 4.5, mixed_lift: 5, drag_lift: 3, 't-bar': 3, platter: 3, magic_carpet: 1, rope_tow: 2 };
 const WIND_LIMIT = { gondola: 18, chair_lift: 15, mixed_lift: 16 };
@@ -68,20 +97,21 @@ const WIND_LIMIT = { gondola: 18, chair_lift: 15, mixed_lift: 16 };
 
 /* ---------- map ---------- */
 let map, winter = null;
+const fps = createFpsMeter();
 try {
-  if (!window.mapboxgl) throw new Error('Mapbox GL JS did not load.');
-  if (!TOKEN) throw new Error('No Mapbox token. Set MAPBOX_TOKEN in .env (locally) or in the repo Actions secrets.');
+  if (!window.mapboxgl) throw new Error(T('Mapbox GL JS did not load.'));
+  if (!TOKEN) throw new Error(T('No Mapbox token. Set MAPBOX_TOKEN in .env (locally) or in the repo Actions secrets.'));
   mapboxgl.accessToken = TOKEN;
-  if (!mapboxgl.supported || !mapboxgl.supported()) throw new Error('WebGL is not available in this browser.');
+  if (!mapboxgl.supported || !mapboxgl.supported()) throw new Error(T('WebGL is not available in this browser.'));
   map = new mapboxgl.Map({
     container: 'map',
     ...VIEW,
-    antialias: true,
+    antialias: !PHONE && !lite,
     style: {
       version: 8,
       glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf',
       sources: {
-        sat: { type: 'raster', url: 'mapbox://mapbox.satellite', tileSize: 256 },
+        sat: { type: 'raster', url: 'mapbox://mapbox.satellite', tileSize: 512 },
         dem: { type: 'raster-dem', url: 'mapbox://mapbox.mapbox-terrain-dem-v1', tileSize: 512, maxzoom: 14 },
         shade: { type: 'raster-dem', url: 'mapbox://mapbox.mapbox-terrain-dem-v1', tileSize: 512, maxzoom: 14 },
         streets: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' },
@@ -93,16 +123,21 @@ try {
         { id: 'water', type: 'fill', source: 'streets', 'source-layer': 'water', paint: { 'fill-color': '#0c1d2b', 'fill-opacity': 0.62 } },
         { id: 'shade', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#2a2a2a' } },
         { id: 'roads', type: 'line', source: 'streets', 'source-layer': 'road', filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'street'], true, false], paint: { 'line-color': '#ffffff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.08, 14, 0.22], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.4, 15, 1.6] } },
-        { id: 'places', type: 'symbol', source: 'streets', 'source-layer': 'place_label', filter: ['match', ['get', 'type'], ['city', 'town', 'village'], true, false], layout: { 'text-field': ['get', 'name'], 'text-size': 11, 'text-font': ['DIN Pro Regular', 'Arial Unicode MS Regular'], 'text-offset': [0, 1.6] }, paint: { 'text-color': '#cfcfca', 'text-halo-color': 'rgba(0,0,0,.7)', 'text-halo-width': 1.2, 'text-opacity': 0.75 } },
+        // OSM buildings from Mapbox Streets, extruded to their height (taller default where OSM has none), snowy roofs.
+        { id: 'buildings', type: 'fill-extrusion', source: 'streets', 'source-layer': 'building', minzoom: 13, filter: ['all', ['!=', ['get', 'underground'], 'true'], ['!=', ['get', 'extrude'], 'false']], paint: { 'fill-extrusion-color': BLD_DAY, 'fill-extrusion-height': ['coalesce', ['get', 'height'], 7], 'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0], 'fill-extrusion-opacity': BLD_OPACITY, 'fill-extrusion-vertical-gradient': true, 'fill-extrusion-ambient-occlusion-intensity': 0.35 }, layout: { visibility: buildingsOn ? 'visible' : 'none' } },
+        { id: 'places', type: 'symbol', source: 'streets', 'source-layer': 'place_label', filter: ['match', ['get', 'type'], ['city', 'town', 'village'], true, false], layout: { 'text-field': ['coalesce', ['get', LANG === 'uk' ? 'name_uk' : 'name_en'], ['get', 'name']], 'text-size': 11, 'text-font': ['DIN Pro Regular', 'Arial Unicode MS Regular'], 'text-offset': [0, 1.6] }, paint: { 'text-color': '#cfcfca', 'text-halo-color': 'rgba(0,0,0,.7)', 'text-halo-width': 1.2, 'text-opacity': 0.75 } },
       ],
     },
   });
   map.on('error', (e) => {
     const msg = String(e?.error?.message || '');
-    if (/401|403|access token|Unauthorized|Forbidden/i.test(msg)) showFail('Mapbox refused the token. Check that it is valid and allowed for this URL.');
+    if (/401|403|access token|Unauthorized|Forbidden/i.test(msg)) showFail(T('Mapbox refused the token. Check that it is valid and allowed for this URL.'));
   });
   map.on('style.load', setupMap);
   winter = createWinter(map);
+  createDebugOverlay(map, fps);
+  if (DEBUG) window.skiMap = map; // for poking at it from the console
+  watchSlow({ meter: fps, isBusy: () => !ready || map.isMoving() || winter?.introRunning, onSlow: goLite });
 } catch (err) {
   showFail(err.message);
 }
@@ -110,7 +145,7 @@ try {
 function showFail(msg) {
   const el = $('[data-fail]');
   el.hidden = false;
-  el.textContent = `Map unavailable: ${msg}`;
+  el.textContent = T('Map unavailable: {msg}', { msg });
 }
 
 let styleReady = false;
@@ -132,7 +167,7 @@ const cabins = [];
 const hiddenDiff = new Set();
 
 const diffOf = (p) => (DIFF[p.difficulty] ? (p.difficulty === 'expert' ? 'advanced' : p.difficulty) : p.piste_type === 'downhill' ? 'other' : null);
-const liftName = (l) => { const n = l.name || l.ref; return !n ? `Lift ${l.key}` : /^\d+\w?$/.test(n) ? `Lift ${n}` : n; };
+const liftName = (l) => { const n = l.name || l.ref; return !n ? T('Lift {n}', { n: l.key }) : /^\d+\w?$/.test(n) ? T('Lift {n}', { n }) : n; };
 
 const cache = {};
 async function load(r = resort) {
@@ -142,16 +177,16 @@ async function load(r = resort) {
     cache[r.id] = await res.json();
   }
   data = cache[r.id];
+  numberRuns(data);
   lifts.length = 0;
   cabins.length = 0;
   let n = 0;
   for (const f of data.features) {
     const p = f.properties;
-    if (p.kind === 'piste') {
+    if (p.kind === 'piste' || p.kind === 'piste-area') {
       p.diff = diffOf(p) || 'other';
       if (p.piste_type && p.piste_type !== 'downhill') p.diff = 'other';
       p.color = DIFF[p.diff].color;
-      p.open = Math.random() > 0.08;
     }
     if (p.kind === 'lift' && p.lift_type === 'zip_line') p.kind = 'zipline'; // not a ski lift
     if (p.kind === 'lift' && f.geometry.type === 'LineString') {
@@ -159,8 +194,7 @@ async function load(r = resort) {
       const type = p.lift_type || 'chair_lift';
       const l = {
         key: p.ref || p.name || p.osm_id || ++n, name: p.name, ref: p.ref, type, geo,
-        queue: type === 'gondola' || type === 'chair_lift' ? rand(2, 9) : rand(0, 4),
-        wind: rand(4, 12), hold: false, riders: 0,
+        capacity: p.capacity, occupancy: p.occupancy, hold: false,
       };
       p.key = String(l.key);
       l.pointAt = (d) => pointAt(geo, d);
@@ -170,15 +204,36 @@ async function load(r = resort) {
       for (let i = 0; i < count; i++) cabins.push({ lift: l, s: (i / count) * geo.length });
     }
   }
-  // A couple of busy lifts so the queue warnings have something to show.
-  const big = lifts.filter((l) => l.type === 'chair_lift' || l.type === 'gondola').sort((a, b) => b.geo.length - a.geo.length);
-  if (big[0]) big[0].queue = 16;
-  if (big[2]) big[2].queue = 13;
-  if (big[1]) big[1].wind = 14.5;
   if (!r.view) VIEW = autoView(data);
   build3D();
   winter?.setResort({ id: r.id, data, lifts, view: VIEW });
+  placeCams(r);
   return data;
+}
+
+/* ---------- run numbers ---------- */
+// Every run gets a number to find and follow it by. The resort's own number (OSM ref, or a short name like "E")
+// where OpenStreetMap has it, written in Latin letters; otherwise "#1", "#2"... in OSM id order (stable between visits).
+// Runs that OSM maps as an area (a closed outline) become a faint fill: as a line the outline looked like 2–3 parallel runs.
+const LATIN = { А: 'A', В: 'B', С: 'C', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', Т: 'T', Х: 'X', І: 'I' };
+const latin = (s) => String(s).trim().replace(/[АВСЕКМНОРТХІ]/g, (c) => LATIN[c]);
+const osmNum = (f) => parseInt(String(f.properties.osm_id || '').split('/')[1], 10) || 0;
+function numberRuns(d) {
+  if (d.numbered) return;
+  d.numbered = true;
+  const runs = [];
+  for (const f of d.features) {
+    if (f.properties.kind !== 'piste' || f.geometry.type !== 'LineString') continue;
+    const c = f.geometry.coordinates, a = c[0], b = c[c.length - 1];
+    if (c.length > 3 && a[0] === b[0] && a[1] === b[1]) { f.properties.kind = 'piste-area'; f.geometry = { type: 'Polygon', coordinates: [c] }; }
+    else runs.push(f);
+  }
+  let n = 0;
+  for (const f of runs.sort((x, y) => osmNum(x) - osmNum(y))) {
+    const p = f.properties, nm = p.name?.trim();
+    const code = p.ref || (nm && /^[0-9A-ZА-ЯІЇЄ*/]{1,9}$/u.test(nm) ? nm : null); // short codes like "E" or "1E/2A"
+    p.label = code ? latin(code) : `#${++n}`;
+  }
 }
 
 /* ---------- 3D lifts and lamps ---------- */
@@ -231,12 +286,15 @@ function addLayers() {
   map.addLayer({ id: 'bk-area', type: 'line', source: 'bk', filter: ['==', ['get', 'kind'], 'area'], paint: { 'line-color': '#ecebe7', 'line-opacity': 0.35, 'line-width': 1.2, 'line-dasharray': [2, 2] } });
   const pistes = ['==', ['get', 'kind'], 'piste'];
   const liftsF = ['==', ['get', 'kind'], 'lift'];
-  map.addLayer({ id: 'bk-piste-glow', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 12, 'line-blur': 8, 'line-opacity': 0.22 } });
-  map.addLayer({ id: 'bk-piste-case', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'diff'], 'advanced']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 8] } });
-  map.addLayer({ id: 'bk-piste', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2, 16, 5], 'line-opacity': ['case', ['get', 'open'], 0.95, 0.35] } });
+  // One clear line per run (wider than before); runs mapped as areas are a faint fill under them.
+  map.addLayer({ id: 'bk-piste-area', type: 'fill', source: 'bk', filter: ['==', ['get', 'kind'], 'piste-area'], paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.1 } });
+  map.addLayer({ id: 'bk-piste-case', type: 'line', source: 'bk', filter: ['all', pistes, ['==', ['get', 'diff'], 'advanced']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 5, 14, 8, 16, 12] } });
+  map.addLayer({ id: 'bk-piste', type: 'line', source: 'bk', filter: pistes, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 14, 5.5, 16, 9], 'line-opacity': 0.95 } });
   map.addLayer({ id: 'bk-lift', type: 'line', source: 'bk', filter: liftsF, paint: { 'line-color': LIFT_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3], 'line-dasharray': [3, 1.5] } });
   map.addLayer({ id: 'bk-station', type: 'circle', source: 'bk', filter: ['==', ['get', 'kind'], 'station'], paint: { 'circle-radius': 4, 'circle-color': '#d8d8d4', 'circle-stroke-color': '#111', 'circle-stroke-width': 1.5, 'circle-pitch-alignment': 'map' } });
   map.addLayer({ id: 'bk-lift-label', type: 'symbol', source: 'bk', filter: ['all', liftsF, ['any', ['has', 'ref'], ['has', 'name']]], layout: { 'symbol-placement': 'line-center', 'text-field': ['coalesce', ['get', 'ref'], ['get', 'name']], 'text-size': 11, 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'] }, paint: { 'text-color': '#111', 'text-halo-color': LIFT_COLOR, 'text-halo-width': 3 } });
+  // Run numbers along the runs, as small badges in the run's colour.
+  map.addLayer({ id: 'bk-piste-label', type: 'symbol', source: 'bk', minzoom: 13, filter: pistes, layout: { 'symbol-placement': 'line', 'symbol-spacing': 280, 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 16, 13], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-keep-upright': true, 'text-padding': 4 }, paint: { 'text-color': '#111', 'text-halo-color': ['get', 'color'], 'text-halo-width': 2.6 } });
   // Wide invisible lines so runs and lifts are easy to tap on a phone.
   map.addLayer({ id: 'bk-piste-hit', type: 'line', source: 'bk', filter: pistes, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 } });
   map.addLayer({ id: 'bk-lift-hit', type: 'line', source: 'bk', filter: liftsF, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 } });
@@ -270,11 +328,10 @@ function addLayers() {
       return;
     }
     const len = Math.round(measure(coords).length);
-    popup(e.lngLat, `<h4>${p.name || (p.ref ? `Piste ${p.ref}` : 'Piste')}</h4>
-      <div class="lns"><i style="background:${p.color}">${DIFF[p.diff].label}</i>${p.lit === true || p.lit === 'true' ? '<i style="background:#ffc14d">lit at night</i>' : ''}</div>
-      <div class="row">Status <b class="${p.open === 'false' || p.open === false ? 'bad' : ''}">${p.open === false || p.open === 'false' ? 'closed' : 'open'}</b></div>
-      ${p.grooming ? `<div class="row">Grooming <b>${p.grooming}</b></div>` : ''}
-      <div class="row">Segment length <b>${len} m</b></div>
+    popup(e.lngLat, `<h4>${T('Run {n}', { n: p.label })}${p.name && p.name !== p.label ? ` · ${p.name}` : ''}</h4>
+      <div class="lns"><i style="background:${p.color}">${DIFF[p.diff].label}</i>${p.lit === true || p.lit === 'true' ? `<i style="background:#ffc14d">${T('lit at night')}</i>` : ''}</div>
+      ${p.grooming ? `<div class="row">${T('Grooming')} <b>${p.grooming}</b></div>` : ''}
+      <div class="row">${T('Segment length')} <b>${T('{n} m', { n: len })}</b></div>
       ${profileHTML(profile(coords), p.diff === 'advanced' ? '#f2f2ee' : p.color)}`);
   });
   for (const id of ['bk-piste-hit', 'bk-lift-hit']) {
@@ -306,13 +363,16 @@ function pxDist(pt, coords) {
   }
   return best;
 }
-const popup = (at, html) => new mapboxgl.Popup({ offset: 10 }).setLngLat(at).setHTML(`<div class="pop">${html}</div>`).addTo(map);
+let lastPop = null; // one popup at a time
+const popup = (at, html) => { lastPop?.remove(); return (lastPop = new mapboxgl.Popup({ offset: 10 }).setLngLat(at).setHTML(`<div class="pop">${html}</div>`).addTo(map)); };
 function liftPopup(l) {
-  return `<h4>${liftName(l)}</h4><div class="lns"><i style="background:${LIFT_COLOR}">${l.type.replace('_', ' ')}</i></div>
-    <div class="row">Status <b class="${l.hold ? 'bad' : ''}">${l.hold ? 'wind hold' : 'running'}</b></div>
-    <div class="row">Queue <b class="${l.queue > 12 ? 'bad' : ''}">${Math.round(l.queue)} min</b></div>
-    <div class="row">Wind at top <b>${l.wind.toFixed(1)} m/s</b></div>
-    <div class="row">Length <b>${Math.round(l.geo.length)} m</b></div>`;
+  return `<h4>${liftName(l)}</h4><div class="lns"><i style="background:${LIFT_COLOR}">${liftType(l)}</i></div>
+    <div class="row">${T('Length')} <b>${T('{n} m', { n: Math.round(l.geo.length) })}</b></div>
+    ${l.capacity ? `<div class="row">${T('Capacity')} <b>${T('{n} people/h', { n: l.capacity })}</b></div>` : ''}
+    ${l.occupancy ? `<div class="row">${T('Seats')} <b>${l.occupancy}</b></div>` : ''}`;
+}
+function liftType(l) {
+  return T(l.type.replace(/_/g, ' '));
 }
 
 /* ---------- panels ---------- */
@@ -322,38 +382,36 @@ function renderLegend() {
     count[f.properties.diff] = (count[f.properties.diff] || 0) + 1;
     if (f.properties.lit === true || f.properties.lit === 'true') count.lit = (count.lit || 0) + 1;
   }
-  $('[data-lines]').innerHTML = LEGEND.filter((d) => count[d]).map((d) => `<button data-diff="${d}" aria-pressed="${!hiddenDiff.has(d)}"><span class="sw" style="border-color:${DIFF[d].color}"></span><b>${count[d]}</b><span class="l">${DIFF[d].label} runs</span></button>`).join('')
-    + `<button data-diff="lift" aria-pressed="${!hiddenDiff.has('lift')}"><span class="sw dash" style="border-color:${LIFT_COLOR}"></span><b>${lifts.length}</b><span class="l">Lifts</span></button>`
-    + (isNight() ? `<p class="note">☾ ${count.lit ? `${count.lit} run segments lit for night skiing` : 'No runs marked as lit in OpenStreetMap'}</p>` : '')
-    + (resort.note ? `<p class="note">${resort.note}</p>` : '');
+  const html = LEGEND.filter((d) => count[d]).map((d) => `<button data-diff="${d}" aria-pressed="${!hiddenDiff.has(d)}"><span class="sw" style="border-color:${DIFF[d].color}"></span><b>${count[d]}</b><span class="l">${T(`${DIFF[d].en} runs`)}</span></button>`).join('')
+    + `<button data-diff="lift" aria-pressed="${!hiddenDiff.has('lift')}"><span class="sw dash" style="border-color:${LIFT_COLOR}"></span><b>${lifts.length}</b><span class="l">${T('Lifts')}</span></button>`
+    + (isNight() ? `<p class="note">${count.lit ? T('☾ {n} run segments lit for night skiing', { n: count.lit }) : `☾ ${T('No runs marked as lit in OpenStreetMap')}`}</p>` : '')
+    + (resort.note ? `<p class="note">${T(resort.note)}</p>` : '');
+  $('[data-lines]').innerHTML = html;
+  $('[data-lines-m]').innerHTML = html;
+  renderSheet();
 }
 function applyFilter() {
   const shown = LEGEND.filter((d) => !hiddenDiff.has(d));
   const f = ['all', ['==', ['get', 'kind'], 'piste'], ['in', ['get', 'diff'], ['literal', shown]]];
-  for (const id of ['bk-piste-glow', 'bk-piste', 'bk-piste-hit']) map.setFilter(id, f);
+  for (const id of ['bk-piste', 'bk-piste-hit', 'bk-piste-label']) map.setFilter(id, f);
+  map.setFilter('bk-piste-area', ['all', ['==', ['get', 'kind'], 'piste-area'], ['in', ['get', 'diff'], ['literal', shown]]]);
   map.setFilter('bk-piste-case', ['all', f, ['==', ['get', 'diff'], 'advanced']]);
-  for (const id of ['bk-lift', 'bk-lift-hit', 'bk-lift-label', 'bk-cabin', 'bk-station', 'cable', 'pylon-3d', 'chair-3d']) map.setLayoutProperty(id, 'visibility', hiddenDiff.has('lift') ? 'none' : 'visible');
+  const liftsShown = !hiddenDiff.has('lift');
+  for (const id of ['bk-lift', 'bk-lift-hit', 'bk-lift-label', 'bk-cabin', 'bk-station']) map.setLayoutProperty(id, 'visibility', liftsShown ? 'visible' : 'none');
+  for (const id of ['cable', 'pylon-3d', 'chair-3d', 'lamp-3d']) map.setLayoutProperty(id, 'visibility', liftsShown && lifts3dOn ? 'visible' : 'none');
+  map.setLayoutProperty('lamp-glow', 'visibility', liftsShown && lifts3dOn && isNight() ? 'visible' : 'none');
+  // Without 3D lifts the flat cabin dots stay at every zoom.
+  map.setPaintProperty('bk-cabin', 'circle-opacity', lifts3dOn ? ['step', ['zoom'], 1, 14, ['case', ['get', 'flat'], 1, 0]] : 1);
 }
 
-function step() {
-  // Simulated wind at the lift tops leans toward the real wind (stronger up high).
-  if (weather) for (const l of lifts) l.wind += (weather.wind * 1.4 + 1 - l.wind) * 0.35;
-  for (const l of lifts) {
-    const limit = WIND_LIMIT[l.type] || 99;
-    l.wind = clamp(l.wind + rand(-0.8, 0.85), 2, 22);
-    if (!l.hold && l.wind > limit) l.hold = true;
-    else if (l.hold && l.wind < limit - 3) l.hold = false;
-    l.queue = l.hold ? 0 : clamp(l.queue + rand(-1.2, 1.3) + (l.queue > 18 ? -2 : 0), 0, 25);
-  }
-}
 
 /* ---------- legend filter ---------- */
-$('[data-lines]').addEventListener('click', (e) => {
+for (const el of [$('[data-lines]'), $('[data-lines-m]')]) el.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-diff]');
   if (!b) return;
   const d = b.dataset.diff;
   hiddenDiff.has(d) ? hiddenDiff.delete(d) : hiddenDiff.add(d);
-  b.setAttribute('aria-pressed', String(!hiddenDiff.has(d)));
+  document.querySelectorAll(`[data-diff="${d}"]`).forEach((x) => x.setAttribute('aria-pressed', String(!hiddenDiff.has(d))));
   if (ready) applyFilter();
 });
 
@@ -371,9 +429,9 @@ async function loadWeather(r = resort) {
   if (at && Date.now() - at.t < 10 * 60e3) return at.w;
   const [lng, lat] = (r.view || VIEW).center;
   const q = new URLSearchParams({
-    latitude: lat.toFixed(3), longitude: lng.toFixed(3), timezone: 'Europe/Kyiv', wind_speed_unit: 'ms', past_days: '1', forecast_days: '1',
+    latitude: lat.toFixed(3), longitude: lng.toFixed(3), timezone: 'Europe/Kyiv', wind_speed_unit: 'ms', past_days: '1', forecast_days: '4',
     current: 'temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,snowfall,snow_depth,is_day',
-    daily: 'snowfall_sum',
+    daily: 'snowfall_sum,weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max',
   });
   const res = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`);
   if (!res.ok) throw new Error(`weather: HTTP ${res.status}`);
@@ -382,7 +440,12 @@ async function loadWeather(r = resort) {
   const w = {
     temp: c.temperature_2m, code: c.weather_code, wind: c.wind_speed_10m, windDir: c.wind_direction_10m,
     snowfall: c.snowfall, snowDepth: c.snow_depth, isDay: c.is_day === 1,
-    fresh: (j.daily?.snowfall_sum || []).reduce((a, b) => a + (b || 0), 0), // cm, yesterday + today
+    fresh: (j.daily?.snowfall_sum || []).slice(0, 2).reduce((a, b) => a + (b || 0), 0), // cm, yesterday + today
+    // Today and the next three days (index 0 of the daily lists is yesterday).
+    days: (j.daily?.time || []).slice(1).map((date, k) => ({
+      date, code: j.daily.weather_code[k + 1], tmax: j.daily.temperature_2m_max[k + 1], tmin: j.daily.temperature_2m_min[k + 1],
+      snow: j.daily.snowfall_sum[k + 1] || 0, wind: j.daily.wind_speed_10m_max[k + 1] || 0,
+    })),
   };
   wxCache[r.id] = { t: Date.now(), w };
   return w;
@@ -391,11 +454,11 @@ function renderWeather() {
   const el = $('[data-weather]');
   if (!weather) { el.innerHTML = ''; return; }
   const w = weather;
-  const parts = [`<span>· ${WX_ICON(w.code)} ${Math.round(w.temp)}°</span>`, `<span>· ${w.wind.toFixed(0)} m/s</span>`];
-  if (w.snowDepth) parts.push(`<span class="wx-base">· ${Math.round(w.snowDepth * 100)} cm base</span>`);
-  if (w.fresh >= 0.5) parts.push(`<span>· +${Math.round(w.fresh)} cm new</span>`);
+  const parts = [`<span>· ${WX_ICON(w.code)} ${Math.round(w.temp)}°</span>`, `<span>· ${T('{n} m/s', { n: w.wind.toFixed(0) })}</span>`];
+  if (w.snowDepth) parts.push(`<span class="wx-base">· ${T('{n} cm base', { n: Math.round(w.snowDepth * 100) })}</span>`);
+  if (w.fresh >= 0.5) parts.push(`<span>· ${T('+{n} cm new', { n: Math.round(w.fresh) })}</span>`);
   el.innerHTML = parts.join(' ');
-  el.title = 'Weather now at the resort (Open-Meteo)';
+  el.title = T('Weather now at the resort (Open-Meteo)');
 }
 async function refreshWeather() {
   const r = resort;
@@ -407,6 +470,7 @@ async function refreshWeather() {
   winter?.setWeather(weather);
   renderWeather();
   renderInfo();
+  renderSheet();
   applySnow();
 }
 
@@ -427,12 +491,7 @@ let snowMode = 'auto';
 try { const m = localStorage.getItem('ski-map:snow-mode'); if (SNOW_MODES.includes(m)) snowMode = m; } catch {}
 function applySnow() {
   const k = snowMode === 'on' ? Math.max(snowing(), 0.7) : snowMode === 'off' ? 0 : snowing();
-  const b = document.querySelector('[data-act="snow"]');
-  if (b) {
-    b.setAttribute('aria-pressed', String(k > 0));
-    b.dataset.mode = snowMode;
-    b.title = snowMode === 'auto' ? `Snow: follows the weather (${k > 0 ? 'snowing now' : 'not snowing now'})` : snowMode === 'on' ? 'Snow: always on' : 'Snow: off';
-  }
+  renderMenu();
   if (map?.setSnow && styleReady) map.setSnow(k > 0 ? snowSpec(k) : null);
 }
 function setSnowMode(m) {
@@ -460,7 +519,7 @@ function locate() {
     const btn = $('[data-act="locate"]');
     geo.on('trackuserlocationstart', () => btn.setAttribute('aria-pressed', 'true'));
     geo.on('trackuserlocationend', () => btn.setAttribute('aria-pressed', 'false'));
-    geo.on('error', (e) => { btn.setAttribute('aria-pressed', 'false'); toast(e.code === 1 ? 'Location is blocked for this site. Allow it in the browser settings.' : 'Could not get your location.'); });
+    geo.on('error', (e) => { btn.setAttribute('aria-pressed', 'false'); toast(e.code === 1 ? T('Location is blocked for this site. Allow it in the browser settings.') : T('Could not get your location.')); });
     map.once('idle', () => geo.trigger());
     map.triggerRepaint();
     return;
@@ -484,7 +543,7 @@ function profile(coords) {
   return { pts, length: l.length };
 }
 function profileHTML(pr, color) {
-  if (!pr) return '<div class="row">Elevation <b>zoom in to load</b></div>';
+  if (!pr) return `<div class="row">${T('Elevation')} <b>${T('zoom in to load')}</b></div>`;
   const es = pr.pts.map((p) => p[1]);
   const lo = Math.min(...es), hi = Math.max(...es);
   const W = 220, H = 54, span = Math.max(hi - lo, 10);
@@ -494,8 +553,8 @@ function profileHTML(pr, color) {
   return `<svg class="prof" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Elevation profile">
       <polygon points="0,${H} ${xy.join(' ')} ${W},${H}" fill="${color}" opacity=".18"/>
       <polyline points="${xy.join(' ')}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
-    <div class="row">Top / bottom <b>${Math.round(hi)} / ${Math.round(lo)} m</b></div>
-    <div class="row">Vertical <b>${Math.round(drop)} m · ${grade}% avg</b></div>`;
+    <div class="row">${T('Top / bottom')} <b>${T('{n} m', { n: `${Math.round(hi)} / ${Math.round(lo)}` })}</b></div>
+    <div class="row">${T('Vertical')} <b>${T('{n} m', { n: Math.round(drop) })} · ${T('{n}% avg', { n: grade })}</b></div>`;
 }
 
 /* ---------- day / night ---------- */
@@ -516,23 +575,19 @@ const isNight = () => (lightMode === 'auto' ? sunAltitude(...(resort.view || VIE
 let nightShown = null;
 function applyLight() {
   const night = isNight();
-  const b = $('[data-act="light"]');
-  b.textContent = night ? '☾' : '☀';
-  b.dataset.mode = lightMode;
-  b.setAttribute('aria-pressed', String(lightMode !== 'auto'));
-  b.title = lightMode === 'auto' ? `Light: follows the sun (${night ? 'night' : 'day'} now)` : `Light: always ${lightMode}`;
+  renderMenu();
   if (!map || !styleReady || night === nightShown) return;
   nightShown = night;
   winter?.setNight(night);
   map.setPaintProperty('sat', 'raster-brightness-max', night ? 0.3 : 0.78);
   map.setPaintProperty('sat', 'raster-saturation', night ? -0.95 : -0.82);
   map.setPaintProperty('shade', 'hillshade-highlight-color', night ? '#5a6478' : '#ffffff');
+  map.setPaintProperty('buildings', 'fill-extrusion-color', night ? BLD_NIGHT : BLD_DAY);
   map.setFog({ range: [1, 9], color: night ? '#0b0d12' : '#1a1c1f', 'high-color': night ? '#0d1220' : '#24272c', 'horizon-blend': 0.12, 'space-color': night ? '#05070c' : '#0d0e0f', 'star-intensity': night ? 0.5 : 0 });
   if (!ready) return;
-  map.setPaintProperty('bk-piste', 'line-opacity', night ? ['case', ['==', ['get', 'lit'], true], 1, 0.4] : ['case', ['get', 'open'], 0.95, 0.35]);
-  map.setPaintProperty('bk-piste-glow', 'line-opacity', night ? 0.08 : 0.22);
+  map.setPaintProperty('bk-piste', 'line-opacity', night ? ['case', ['==', ['get', 'lit'], true], 1, 0.4] : 0.95);
   map.setPaintProperty('lamp-3d', 'fill-extrusion-color', ['match', ['get', 'part'], 'head', night ? '#ffe3a1' : '#6b6f75', '#5b5f66']);
-  map.setLayoutProperty('lamp-glow', 'visibility', night ? 'visible' : 'none');
+  map.setLayoutProperty('lamp-glow', 'visibility', night && lifts3dOn && !hiddenDiff.has('lift') ? 'visible' : 'none');
   renderLegend();
 }
 function setLightMode(m) {
@@ -555,86 +610,181 @@ function renderInfo() {
     if (p.lit === true || p.lit === 'true') lit++;
   }
   const w = weather;
-  infoEl.innerHTML = `<div class="route-head"><span>${resort.name}</span><button data-info-close title="Close">✕</button></div>
-    ${resort.about ? `<p class="about">${resort.about}</p>` : ''}
-    <div class="row">Runs in OpenStreetMap <b>${km.toFixed(1)} km</b></div>
-    <div class="row">Lifts <b>${lifts.length}</b></div>
-    <div class="row">Night skiing <b>${lit ? `${lit} lit segments` : 'none marked'}</b></div>
-    ${w ? `<div class="row">Now <b>${WX_ICON(w.code)} ${Math.round(w.temp)}° · wind ${w.wind.toFixed(0)} m/s</b></div>
-    <div class="row">Snow base <b>${w.snowDepth ? `${Math.round(w.snowDepth * 100)} cm` : '—'}${w.fresh >= 0.5 ? ` · +${Math.round(w.fresh)} cm new` : ''}</b></div>` : ''}
-    <div class="links">${(resort.links || []).map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t} ↗</a>`).join('')}</div>
-    <p class="dim">Lift queues and wind holds in the lift popups are simulated.</p>`;
+  infoEl.innerHTML = `<div class="route-head"><span>${T(resort.name)}</span><button data-info-close title="${T('Close')}">✕</button></div>
+    ${resort.about ? `<p class="about">${T(resort.about)}</p>` : ''}
+    <div class="row">${T('Runs in OpenStreetMap')} <b>${T('{n} km', { n: km.toFixed(1) })}</b></div>
+    <div class="row">${T('Lifts')} <b>${lifts.length}</b></div>
+    <div class="row">${T('Night skiing')} <b>${lit ? T('{n} lit segments', { n: lit }) : T('none marked')}</b></div>
+    ${w ? `<div class="row">${T('Now')} <b>${WX_ICON(w.code)} ${Math.round(w.temp)}° · ${T('wind')} ${T('{n} m/s', { n: w.wind.toFixed(0) })}</b></div>
+    <div class="row">${T('Snow base')} <b>${w.snowDepth ? T('{n} cm', { n: Math.round(w.snowDepth * 100) }) : '—'}${w.fresh >= 0.5 ? ` · ${T('+{n} cm new', { n: Math.round(w.fresh) })}` : ''}</b></div>` : ''}
+    <div class="links">${(resort.links || []).map(([label, u]) => `<a href="${u}" target="_blank" rel="noopener">${T(label)} ↗</a>`).join('')}</div>
+    <p class="dim">${T('Runs and lifts: OpenStreetMap. Weather: Open-Meteo. There is no open source for lift status or queues, so the map does not show them.')}</p>`;
 }
 $('[data-act-info]').addEventListener('click', () => { infoEl.hidden = !infoEl.hidden; renderInfo(); });
 infoEl.addEventListener('click', (e) => { if (e.target.closest('[data-info-close]')) infoEl.hidden = true; });
 
 /* ---------- my route ---------- */
-// Tap a start and a finish; the route uses runs up to the chosen difficulty and the lifts.
-let graph = null, routeOn = false, rFrom = -1, rTo = -1, rDiff = 'intermediate';
+// From your location (or a tap) to a run by its number, a parking, the centre or a tapped point.
+// The route uses runs up to the chosen difficulty and the lifts. Only distances are shown: there is no real data
+// for lift waits or speeds. Getting from you to the nearest run or lift is a straight line, not a road.
+let graph = null, routeOn = false, rDiff = 'intermediate';
+let fromMode = 'gps', fromPt = null, toPt = null, gpsAsked = false;
 try { rDiff = localStorage.getItem('ski-map:route-diff') || rDiff; } catch {}
 const routeEl = $('[data-route]');
-const mins = (s) => `${Math.max(1, Math.round(s / 60))} min`;
-const meters = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+const fromSel = $('[data-route-from]'), toSel = $('[data-route-to]');
+const meters = (m) => (m >= 1000 ? T('{n} km', { n: (m / 1000).toFixed(1) }) : T('{n} m', { n: Math.round(m) }));
+const gap = (a, b) => measure([a, b]).length;
 function routeUI(status, html = '') {
   routeEl.querySelector('[data-route-status]').innerHTML = status;
   routeEl.querySelector('[data-route-steps]').innerHTML = html;
   routeEl.querySelectorAll('[data-diff-max]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.diffMax === rDiff)));
+}
+// Places to go besides runs: lift stations (OSM draws lifts bottom to top) and named parkings.
+function routePlaces() {
+  const out = [];
+  for (const lp of resort.liftPlaces || []) {
+    const l = lifts.find((x) => String(x.ref) === lp.lift);
+    if (l) out.push({ name: T(`{name} (${lp.end} of lift {n})`, { name: T(lp.name), n: l.ref }), at: lp.end === 'top' ? l.geo.path[l.geo.path.length - 1] : l.geo.path[0] });
+  }
+  return out.concat((resort.places || []).map((pl) => ({ ...pl, name: T(pl.name) })));
+}
+function fillTargets() {
+  const keep = toSel.value;
+  const places = routePlaces();
+  toSel.innerHTML = `<option value="">${T('Choose where to go…')}</option><option value="tap">${T('A point I tap on the map')}</option>`
+    + (places.length ? `<optgroup label="${T('Places')}">${places.map((pl, i) => `<option value="place:${i}">${pl.name}</option>`).join('')}</optgroup>` : '')
+    + `<optgroup label="${T('Runs (start of the run)')}">${runList().map((r, i) => `<option value="run:${i}">${T('Run {n}', { n: r.label })}${r.name ? ` · ${r.name}` : ''}</option>`).join('')}</optgroup>`;
+  if ([...toSel.options].some((o) => o.value === keep)) toSel.value = keep;
+}
+function askGps() {
+  if (!navigator.geolocation) { setFromMode('tap'); toast(T('This browser cannot share your location. Tap where you start.')); return; }
+  gpsAsked = true;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => { if (fromMode !== 'gps') return; fromPt = [pos.coords.longitude, pos.coords.latitude]; planRoute(); },
+    (err) => { if (fromMode !== 'gps') return; setFromMode('tap'); toast(err.code === 1 ? T('Location is blocked for this site. Tap where you start.') : T('Could not get your location. Tap where you start.')); },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+  );
+}
+function setFromMode(m) {
+  fromMode = m;
+  fromSel.value = m;
+  fromPt = null;
+  if (m === 'gps') askGps();
+  planRoute();
 }
 function openRoute() {
   day.close();
   routeOn = true;
   routeEl.hidden = false;
   $('[data-act="route"]').setAttribute('aria-pressed', 'true');
-  rFrom = rTo = -1;
-  drawRoute(null);
-  routeUI('Tap where you start.');
+  fillTargets();
+  toPt = null;
+  if (fromMode === 'gps') { fromPt = null; askGps(); }
+  planRoute();
 }
 function closeRoute() {
   routeOn = false;
   routeEl.hidden = true;
   $('[data-act="route"]')?.setAttribute('aria-pressed', 'false');
-  rFrom = rTo = -1;
-  drawRoute(null);
+  drawRoute([], null, null);
 }
-function drawRoute(r) {
+function drawRoute(coords, a, b) {
   const src = map?.getSource('route');
   if (!src) return;
-  const pts = [[rFrom, 'from'], [rTo, 'to']].filter(([n]) => n >= 0).map(([n, end]) => ({ type: 'Feature', properties: { end }, geometry: { type: 'Point', coordinates: graph.nodes[n] } }));
-  const line = r ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.coords } }] : [];
+  const pts = [[a, 'from'], [b, 'to']].filter(([c]) => c).map(([c, end]) => ({ type: 'Feature', properties: { end }, geometry: { type: 'Point', coordinates: c } }));
+  const line = coords.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }] : [];
   src.setData({ type: 'FeatureCollection', features: [...line, ...pts] });
 }
 function routeClick(e) {
   if (!routeOn || !data) return;
-  graph ??= buildGraph(data);
-  const n = nearestNode(graph, [e.lngLat.lng, e.lngLat.lat]);
-  if (n < 0) { toast('Tap closer to a run or a lift.'); return; }
-  if (rFrom < 0 || rTo >= 0) { rFrom = n; rTo = -1; drawRoute(null); routeUI('Now tap where you want to get to.'); return; }
-  rTo = n;
+  const at = [e.lngLat.lng, e.lngLat.lat], toTap = toSel.value === 'tap';
+  if (fromMode === 'tap' && (!fromPt || (toTap && toPt))) { fromPt = at; if (toTap) toPt = null; }
+  else if (toTap) toPt = at;
+  else if (fromMode === 'tap') fromPt = at;
+  else return;
   planRoute();
 }
+// Where the chosen target is: graph nodes to reach, and a point to walk on to (places and taps).
+function routeTarget() {
+  const v = toSel.value;
+  if (v.startsWith('run:')) {
+    const r = runList()[+v.slice(4)];
+    if (!r) return null;
+    // A run can start at any of its pieces' first points (OSM draws runs downhill); the route picks the nearest one.
+    const nodes = r.segs.map((c) => nearestNode(graph, c[0], 30)).filter((n) => n >= 0);
+    return { nodes, at: null, name: T('the start of run {n}', { n: r.label }) };
+  }
+  const at = v === 'tap' ? toPt : v.startsWith('place:') ? routePlaces()[+v.slice(6)]?.at : null;
+  if (!at) return null;
+  const n = nearestNode(graph, at, Infinity);
+  return { nodes: n >= 0 ? [n] : [], at, name: v === 'tap' ? T('the point you tapped') : routePlaces()[+v.slice(6)].name };
+}
 function planRoute() {
-  if (rFrom < 0 || rTo < 0) { routeUI(rFrom < 0 ? 'Tap where you start.' : 'Now tap where you want to get to.'); return; }
-  const r = findRoute(graph, rFrom, rTo, rDiff);
-  drawRoute(r);
-  if (!r) { routeUI(`No connected way there on ${DIFF[rDiff].label.toLowerCase()} runs or easier. Try a harder level or another point. OpenStreetMap may be missing a link.`); return; }
-  const lifts = r.steps.filter((s) => s.kind === 'lift').length;
-  const walk = r.steps.filter((s) => s.kind === 'walk').reduce((a, s) => a + s.len, 0);
-  const rows = r.steps.map((s) => {
+  if (!routeOn) return;
+  if (!data) { routeUI(T('Loading runs…')); return; }
+  graph ??= buildGraph(data);
+  const v = toSel.value;
+  const target = v ? routeTarget() : null;
+  const show = (status, html) => { drawRoute([], fromPt, target?.at || null); routeUI(status, html); };
+  if (!fromPt) return show(fromMode === 'gps' ? T('Finding where you are…') : T('Tap where you start.'));
+  if (!v) return show(T('Choose where to go.'));
+  if (!target) return show(v === 'tap' ? T('Now tap where you want to get to.') : T('Choose where to go.'));
+  if (!target.nodes.length) return show(T('That run is not connected to the lifts in OpenStreetMap.'));
+  const from = nearestNode(graph, fromPt, Infinity);
+  const r = findRoute(graph, from, target.nodes, rDiff);
+  if (!r) return show(T('No connected way there on {level} runs or easier. Try a harder level. OpenStreetMap may also be missing a link.', { level: DIFF[rDiff].label.toLowerCase() }));
+  const walkIn = gap(fromPt, graph.nodes[from]);
+  const walkOut = target.at ? gap(graph.nodes[r.end], target.at) : 0;
+  const coords = [fromPt, ...r.coords, ...(target.at ? [target.at] : [])];
+  drawRoute(coords, fromPt, target.at || graph.nodes[r.end]);
+  const nLifts = r.steps.filter((s) => s.kind === 'lift').length;
+  const total = walkIn + r.len + walkOut;
+  const row = (ic, nm, mt) => `<li>${ic}<span class="nm">${nm}</span><span class="mt">${mt}</span></li>`;
+  const rows = [];
+  if (walkIn > 15) rows.push(row('<span class="ic">🚶</span>', fromMode === 'gps' ? T('From you to the nearest run or lift') : T('To the nearest run or lift'), meters(walkIn)));
+  // Pieces of the same run or lift in a row read as one step; slivers under 20 m between them are dropped.
+  const steps = [];
+  for (const st of r.steps) {
+    const key = st.kind === 'walk' ? 'walk' : `${st.kind}:${stepName(st.item)}`, prev = steps[steps.length - 1];
+    if (prev && prev.key === key) prev.len += st.len;
+    else if (st.len >= 20 || st.kind === 'lift') steps.push({ ...st, key });
+    else if (prev) prev.len += st.len;
+  }
+  for (const s of steps) {
     const it = s.item;
-    if (s.kind === 'walk') return `<li><span class="ic">🚶</span><span class="nm">Walk</span><span class="mt">${meters(s.len)}</span></li>`;
-    if (s.kind === 'lift') return `<li><span class="ic sw dash" style="border-color:${LIFT_COLOR}"></span><span class="nm">${it.name || 'Lift'}</span><span class="mt">${mins(s.time)}</span></li>`;
-    const d = DIFF[it.diff] ? it.diff : 'other';
-    return `<li><span class="ic sw" style="border-color:${DIFF[d === 'expert' ? 'advanced' : d].color}"></span><span class="nm">${it.name || `${DIFF[d].label} run`}</span><span class="mt">${meters(s.len)}</span></li>`;
-  }).join('');
-  routeUI(`<b>${mins(r.time)}</b> · ${meters(r.len)} · ${lifts} ${lifts === 1 ? 'lift' : 'lifts'} <span class="dim">(incl. ~3 min queue per lift)</span>${walk > 250 ? `<br><span class="warn">Includes ${meters(walk)} on foot. A harder level may find a lift instead.</span>` : ''}`, `<ol>${rows}</ol>`);
+    if (s.kind === 'walk') rows.push(row('<span class="ic">🚶</span>', T('Walk'), meters(s.len)));
+    else if (s.kind === 'lift') rows.push(row(`<span class="ic sw dash" style="border-color:${LIFT_COLOR}"></span>`, stepName(it), meters(s.len)));
+    else {
+      const d = DIFF[it.diff] ? it.diff : 'other';
+      rows.push(row(`<span class="ic sw" style="border-color:${DIFF[d === 'expert' ? 'advanced' : d].color}"></span>`, stepName(it), meters(s.len)));
+    }
+  }
+  if (walkOut > 15) rows.push(row('<span class="ic">🚶</span>', T('To {name}', { name: target.name }), meters(walkOut)));
+  if (!target.at) rows.push(row('<span class="ic">⚑</span>', T('You are at {name}', { name: target.name }), ''));
+  const far = walkIn > 1500 ? `<br><span class="warn">${T('You are {d} from the nearest run or lift. That part is a straight line, not a road.', { d: meters(walkIn) })}</span>` : '';
+  routeUI(`<b>${meters(total)}</b> · ${nLifts} ${TN(nLifts, 'lift')}${far}`, `<ol>${rows.join('')}</ol>`);
+  if (map && coords.length > 1) {
+    const b = coords.reduce((bb, c) => bb.extend(c), new mapboxgl.LngLatBounds(coords[0], coords[0]));
+    winter?.stopIntro();
+    map.fitBounds(b, { padding: phone() ? { top: 150, bottom: 300, left: 30, right: 80 } : { top: 110, bottom: 60, left: 60, right: 420 }, pitch: map.getPitch(), bearing: map.getBearing(), maxZoom: 16, duration: 1200 });
+  }
+}
+// Names of route steps: "Run 7A · name" and "Lift 5" (or the lift's own name).
+function stepName(it) {
+  if (!it) return '';
+  if (it.kind === 'lift') { const n = it.name || it.ref; return !n ? T('Lift') : /^\d+\w?$/.test(n) ? T('Lift {n}', { n }) : n; }
+  if (it.label) return `${T('Run {n}', { n: it.label })}${it.name && it.name !== it.label ? ` · ${it.name}` : ''}`;
+  return it.name || T('{level} run', { level: (DIFF[it.diff] || DIFF.other).label });
 }
 routeEl.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.diffMax) { rDiff = b.dataset.diffMax; try { localStorage.setItem('ski-map:route-diff', rDiff); } catch {} planRoute(); }
   else if (b.dataset.routeAct === 'close') closeRoute();
-  else if (b.dataset.routeAct === 'clear') openRoute();
+  else if (b.dataset.routeAct === 'clear') { toPt = null; toSel.value = ''; if (fromMode === 'tap') fromPt = null; planRoute(); }
 });
+fromSel.addEventListener('change', () => setFromMode(fromSel.value));
+toSel.addEventListener('change', () => { toPt = null; planRoute(); });
 
 /* ---------- my day ---------- */
 // Records your track and counts runs, lifts and vertical (day.js). ?sim replays a made-up day.
@@ -654,6 +804,7 @@ function simRoute() {
 const day = createDay({ map, el: $('[data-day]'), btn: $('[data-act="day"]'), resort: () => resort.id, toast, simRoute, onOpen: closeRoute, beforeMove: () => winter?.stopIntro() });
 
 /* ---------- controls ---------- */
+// The main screen keeps only 3D, where am I, route, my day and reset; everything else is in the menu.
 let spin = false;
 $('.ctrls').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -664,19 +815,10 @@ $('.ctrls').addEventListener('click', (e) => {
     b.setAttribute('aria-pressed', String(on));
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.45 } : null);
     map.easeTo({ pitch: on ? VIEW.pitch : 0, duration: 900 });
-  } else if (b.dataset.act === 'snow') {
-    setSnowMode(SNOW_MODES[(SNOW_MODES.indexOf(snowMode) + 1) % SNOW_MODES.length]);
   } else if (b.dataset.act === 'route') {
     routeOn ? closeRoute() : openRoute();
-  } else if (b.dataset.act === 'light') {
-    setLightMode(LIGHT_MODES[(LIGHT_MODES.indexOf(lightMode) + 1) % LIGHT_MODES.length]);
   } else if (b.dataset.act === 'locate') {
     locate();
-  } else if (b.dataset.act === 'decor') {
-    setDecor(!decor);
-  } else if (b.dataset.act === 'spin') {
-    spin = !spin;
-    b.setAttribute('aria-pressed', String(spin));
   } else {
     winter?.stopIntro();
     map.flyTo({ ...VIEW, duration: 1600 });
@@ -685,20 +827,99 @@ $('.ctrls').addEventListener('click', (e) => {
 
 /* ---------- winter decorations ---------- */
 // Trees with garlands, skiers, mist, sky, chimney smoke and New Year fireworks (winter.js). On by default.
-let decor = true;
-try { decor = localStorage.getItem('ski-map:decor') !== 'off'; } catch {}
+let decor = setting('decor', true);
 function setDecor(on) {
   decor = on;
-  try { localStorage.setItem('ski-map:decor', on ? 'on' : 'off'); } catch {}
-  $('[data-act="decor"]').setAttribute('aria-pressed', String(on));
+  if (on && lite) setLite(false);
+  saveSetting('decor', on);
   if (ready) winter?.setEnabled(on);
+  renderMenu();
 }
-$('[data-act="decor"]').setAttribute('aria-pressed', String(decor));
-window.addEventListener('winter:newyear', () => toast('Happy New Year! 🎆'));
+function setBuildings(on) {
+  buildingsOn = on;
+  saveSetting('buildings', on);
+  // Hide with opacity: switching visibility re-cuts every street tile, and a few quick toggles froze the map.
+  if (map?.getLayer('buildings')) {
+    if (on && map.getLayoutProperty('buildings', 'visibility') === 'none') map.setLayoutProperty('buildings', 'visibility', 'visible');
+    map.setPaintProperty('buildings', 'fill-extrusion-opacity', on ? BLD_OPACITY : 0);
+  }
+  renderMenu();
+}
+function setLifts3d(on) {
+  lifts3dOn = on;
+  saveSetting('lifts3d', on);
+  if (ready) applyFilter();
+  renderMenu();
+}
+function setLite(on) {
+  lite = on;
+  try { localStorage.setItem('ski-map:lite', on ? 'on' : 'off'); } catch {}
+}
+// The phone can't keep up: drop the heaviest extras once and say so. The menu brings them back.
+function goLite(f) {
+  if (lite && !decor && !buildingsOn) return;
+  setDecor(false);
+  setBuildings(false);
+  setLite(true);
+  toast(T('Slow device ({n} fps): decorations and 3D buildings off. Turn them back on in the menu.', { n: Math.round(f) }));
+}
+window.addEventListener('winter:newyear', () => toast(T('Happy New Year! 🎆')));
+
+/* ---------- menu: resort, language, theme and what the map shows ---------- */
+const THEMES = ['light', 'dark', 'system'];
+let theme = document.documentElement.dataset.theme;
+if (!THEMES.includes(theme)) theme = 'dark';
+function setTheme(v) {
+  theme = v;
+  document.documentElement.dataset.theme = v;
+  try { localStorage.setItem('ski-map:theme', v); } catch {}
+  renderMenu();
+}
+function setMenu(open) {
+  const m = $('[data-menu]');
+  m.hidden = !open;
+  $('[data-menu-scrim]').hidden = !open;
+  $('[data-menu-open]').setAttribute('aria-expanded', String(open));
+  if (open) renderMenu();
+}
+function renderMenu() {
+  const m = document.querySelector('[data-menu]');
+  if (!m || !menuReady) return;
+  const val = { lang: LANG, theme, light: lightMode, snow: snowMode };
+  for (const seg of m.querySelectorAll('.seg[data-set]')) for (const b of seg.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === val[seg.dataset.set]));
+  const on = { lifts3d: lifts3dOn, buildings: buildingsOn, decor, spin };
+  for (const cb of m.querySelectorAll('input[data-set]')) cb.checked = !!on[cb.dataset.set];
+}
+$('[data-menu-open]').addEventListener('click', () => setMenu(true));
+$('[data-menu-close]').addEventListener('click', () => setMenu(false));
+$('[data-menu-scrim]').addEventListener('click', () => setMenu(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
+$('[data-menu]').addEventListener('click', (e) => {
+  const b = e.target.closest('.seg button');
+  if (b) {
+    const k = b.closest('.seg').dataset.set, v = b.dataset.v;
+    if (k === 'lang' && v !== LANG) setLang(v);
+    else if (k === 'theme') setTheme(v);
+    else if (k === 'light') setLightMode(v);
+    else if (k === 'snow') setSnowMode(v);
+    return;
+  }
+  if (e.target.closest('[data-menu-info]')) { setMenu(false); infoEl.hidden = false; renderInfo(); }
+});
+$('[data-menu]').addEventListener('change', (e) => {
+  const cb = e.target.closest('input[data-set]');
+  if (!cb) return;
+  const on = cb.checked;
+  if (cb.dataset.set === 'lifts3d') setLifts3d(on);
+  else if (cb.dataset.set === 'buildings') setBuildings(on);
+  else if (cb.dataset.set === 'decor') setDecor(on);
+  else if (cb.dataset.set === 'spin') spin = on;
+});
+menuReady = true;
 
 /* ---------- loop ---------- */
 const clockEl = $('[data-clock]');
-const clockFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Kyiv' });
+const clockFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Kyiv' });
 const showClock = () => (clockEl.textContent = clockFmt.format(new Date()));
 setInterval(showClock, 1000);
 showClock();
@@ -707,11 +928,15 @@ let last = performance.now(), lastData = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  fps.tick(now);
   if (ready) {
     for (const c of cabins) if (!c.lift.hold) c.s += (LIFT_SPEED[c.lift.type] || 4) * 6 * dt;
-    if (now - lastData > 50) {
+    // Cabins jump forward a little less often, and wait while the map is being dragged or zoomed: each send re-tiles and redraws.
+    // Never queue a new batch while the last one (or a tile reload after a settings change) is still being processed:
+    // otherwise the worker falls behind and the map stalls.
+    if (now - lastData > CABIN_MS && !map.isMoving() && map.isSourceLoaded('bk-cabins')) {
       map.getSource('bk-cabins').setData(cabinGeo());
-      if (map.getZoom() >= 14) map.getSource('chairs-3d').setData(chairGeo());
+      if (map.getZoom() >= 14 && map.isSourceLoaded('chairs-3d')) map.getSource('chairs-3d').setData(chairGeo());
       lastData = now;
     }
     if (spin && !map.isMoving()) map.setBearing(map.getBearing() + dt * 4);
@@ -720,21 +945,19 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-function tick() {
-  step();
-}
+function tick() {}
 
 /* ---------- resort switcher ---------- */
 const resortsEl = $('[data-resorts]');
 function renderResorts() {
-  resortsEl.innerHTML = RESORTS.map((r) => `<button role="tab" data-resort="${r.id}" aria-selected="${r.id === resort.id}">${r.name}</button>`).join('');
-  document.querySelectorAll('[data-resort-name]').forEach((el) => (el.textContent = resort.name));
-  document.title = `${resort.name} Ski Map`;
+  resortsEl.innerHTML = RESORTS.map((r) => `<button data-resort="${r.id}" aria-pressed="${r.id === resort.id}">${T(r.name)}</button>`).join('');
+  document.querySelectorAll('[data-resort-name]').forEach((el) => (el.textContent = T(resort.name)));
+  document.title = `${T(resort.name)} · ${T('Ski Map')}`;
 }
 renderResorts();
 resortsEl.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-resort]');
-  if (b && b.dataset.resort !== resort.id) switchResort(b.dataset.resort);
+  if (b && b.dataset.resort !== resort.id) { switchResort(b.dataset.resort); setMenu(false); }
 });
 async function switchResort(id) {
   closeRoute();
@@ -765,13 +988,127 @@ async function switchResort(id) {
   nightShown = null;
   applyLight();
 }
-const showLoadError = (err) => ($('[data-lines]').innerHTML = `<span class="l" style="padding:8px 10px">Could not load pistes: ${err.message}</span>`);
+const showLoadError = (err) => ($('[data-lines]').innerHTML = `<span class="l" style="padding:8px 10px">${T('Could not load pistes: {msg}', { msg: err.message })}</span>`);
+
+/* ---------- bottom sheet: forecast, lifts, runs, webcams ---------- */
+// On phones it is the bottom panel (swipe or tap the handle), and also holds the run filter.
+// On a computer it is a small panel at the bottom left.
+const sheetEl = $('[data-sheet]');
+const phone = () => matchMedia('(max-width: 720px)').matches;
+let sheetOpen = false;
+function setSheet(open) {
+  sheetOpen = open;
+  sheetEl.classList.toggle('open', open);
+  $('[data-sheet-toggle]').setAttribute('aria-expanded', String(open));
+  if (open) renderSheet();
+}
+$('[data-sheet-toggle]').addEventListener('click', () => setSheet(!sheetOpen));
+{
+  let y0 = null;
+  const head = $('[data-sheet-toggle]');
+  head.addEventListener('touchstart', (e) => (y0 = e.touches[0].clientY), { passive: true });
+  head.addEventListener('touchend', (e) => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0;
+    y0 = null;
+    if (Math.abs(dy) > 24) { e.preventDefault(); setSheet(dy < 0); }
+  });
+}
+const WD = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', timeZone: 'Europe/Kyiv' });
+const fmtLen = (m) => (m >= 1000 ? T('{n} km', { n: (m / 1000).toFixed(1) }) : T('{n} m', { n: Math.round(m) }));
+const runsCache = new WeakMap();
+function runList() {
+  if (!data) return [];
+  if (runsCache.has(data)) return runsCache.get(data);
+  // One entry per run number (a run can be several OSM pieces).
+  const g = new Map();
+  for (const f of data.features) {
+    const p = f.properties;
+    if (p.kind !== 'piste' || f.geometry.type !== 'LineString') continue;
+    let r = g.get(p.label);
+    if (!r) g.set(p.label, (r = { label: p.label, name: p.name && p.name !== p.label ? p.name : '', diff: p.diff, len: 0, coords: [], segs: [], lit: false }));
+    r.len += measure(f.geometry.coordinates).length;
+    r.coords.push(...f.geometry.coordinates);
+    r.segs.push(f.geometry.coordinates);
+    if (p.lit === true || p.lit === 'true') r.lit = true;
+  }
+  // The resort's own numbers first (1A, 2C, ... E), then ours (#1, #2, ...).
+  const list = [...g.values()].sort((a, b) => a.label.startsWith('#') - b.label.startsWith('#') || a.label.localeCompare(b.label, 'en', { numeric: true }));
+  runsCache.set(data, list);
+  return list;
+}
+function renderSheet(part) {
+  const w = weather;
+  $('[data-sheet-sum]').innerHTML = `${w ? `${WX_ICON(w.code)} ${Math.round(w.temp)}° <span class="dim">·</span> ` : ''}${lifts.length} ${TN(lifts.length, 'lift')} <span class="dim">·</span> ${runList().length} ${TN(runList().length, 'run')}${resort.cams?.length ? ` <span class="dim">·</span> ${resort.cams.length} ${TN(resort.cams.length, 'webcam')}` : ''}`;
+  if (!sheetOpen) return;
+  // Lifts from OpenStreetMap: type and length. Tap to fly there.
+  $('[data-lift-list]').innerHTML = [...lifts].sort((a, b) => liftName(a).localeCompare(liftName(b), 'en', { numeric: true })).map((l) =>
+    `<button data-lift="${lifts.indexOf(l)}"><span class="sw dash" style="border-color:${LIFT_COLOR}"></span><span class="nm">${liftName(l)}</span><span class="mt">${liftType(l)} · ${fmtLen(l.geo.length)}</span></button>`).join('');
+  // Forecast (Open-Meteo): today and three days ahead.
+  const days = w?.days || [];
+  $('[data-forecast]').innerHTML = days.length
+    ? days.map((d, k) => `<div><span class="d">${k ? WD.format(new Date(`${d.date}T12:00:00`)) : T('Today')}</span><span class="ic">${WX_ICON(d.code)}</span><span class="t">${Math.round(d.tmax)}° <span>${Math.round(d.tmin)}°</span></span><span class="s">${d.snow >= 0.5 ? `❄ ${T('{n} cm', { n: Math.round(d.snow) })}` : '–'}</span><span class="w">${T('wind {n} m/s', { n: Math.round(d.wind) })}</span></div>`).join('')
+    : `<p class="lst-note">${T('Forecast unavailable.')}</p>`;
+  const runs = runList();
+  $('[data-run-list]').innerHTML = runs.length
+    ? runs.map((r, i) => `<button data-run="${i}"><span class="no" style="background:${DIFF[r.diff].color}">${r.label}</span><span class="nm">${r.name || T('{level} run', { level: DIFF[r.diff].label })}${r.lit ? ' ☾' : ''}</span><span class="mt">${fmtLen(r.len)}</span></button>`).join('')
+      + (runs.some((r) => r.label.startsWith('#')) ? `<p class="lst-note">${T("Numbers with # are the map's own: OpenStreetMap has no number for those runs.")}</p>` : '')
+    : `<p class="lst-note">${T('No runs in OpenStreetMap.')}</p>`;
+  const cams = resort.cams || [];
+  $('[data-cams]').innerHTML = cams.length
+    ? cams.map((c, i) => `<button data-cam="${i}"><span class="ic">◉</span><span class="nm">${T(c.name)}</span><span class="mt">${T('on map')}</span></button>`).join('')
+      + `<a href="${cams[0].url.replace(/\/[^/]+$/, '')}" target="_blank" rel="noopener"><span class="nm">${T("All webcams on {name}'s site", { name: T(resort.name) })}</span><span class="mt">↗</span></a>`
+    : `<p class="lst-note">${T('No webcams known for {name}.', { name: T(resort.name) })}</p>`;
+}
+// Fly to a run, a lift or a webcam. On a phone the sheet folds first so the map is visible.
+function flyToCoords(coords, then) {
+  if (!map || !coords.length) return;
+  if (phone()) setSheet(false);
+  const b = coords.reduce((bb, c) => bb.extend(c), new mapboxgl.LngLatBounds(coords[0], coords[0]));
+  winter?.stopIntro();
+  map.fitBounds(b, { padding: phone() ? { top: 150, bottom: 110, left: 40, right: 80 } : { top: 120, bottom: 80, left: 380, right: 100 }, pitch: map.getPitch(), bearing: map.getBearing(), maxZoom: 16, duration: 1400 });
+  if (then) map.once('moveend', then);
+}
+sheetEl.addEventListener('click', (e) => {
+  const run = e.target.closest('[data-run]'), lift = e.target.closest('[data-lift]'), cam = e.target.closest('[data-cam]');
+  if (run) flyToCoords(runList()[+run.dataset.run].coords);
+  else if (lift) {
+    const l = lifts[+lift.dataset.lift];
+    if (l) flyToCoords(l.geo.path, () => popup(l.pointAt(l.geo.length / 2), liftPopup(l) + profileHTML(profile(l.geo.path), LIFT_COLOR)));
+  } else if (cam) {
+    const c = resort.cams[+cam.dataset.cam];
+    if (phone()) setSheet(false);
+    map?.flyTo({ center: c.at, zoom: Math.max(map.getZoom(), 15), duration: 1400, essential: true });
+    map?.once('moveend', () => camPopup(c));
+  }
+});
+
+/* ---------- webcams on the map ---------- */
+let camMarkers = [];
+function camPopup(c) {
+  const v = Math.floor(Date.now() / 300e3); // a fresh snapshot every 5 minutes
+  popup(c.at, `<h4>${T(c.name)}</h4><a href="${c.url}" target="_blank" rel="noopener"><img class="cam" src="${c.img}?v=${v}" alt="${T('Webcam snapshot')}" onerror="this.remove()"></a><a href="${c.url}" target="_blank" rel="noopener">${T("Watch live on {name}'s site ↗", { name: T(resort.name) })}</a>`);
+}
+function placeCams(r) {
+  for (const m of camMarkers) m.remove();
+  camMarkers = [];
+  if (!map || !window.mapboxgl) return;
+  for (const c of r.cams || []) {
+    const el = document.createElement('button');
+    el.className = 'cam-pin';
+    el.title = T('Webcam: {name}', { name: T(c.name) });
+    el.textContent = '◉';
+    el.addEventListener('click', (e) => { e.stopPropagation(); camPopup(c); });
+    camMarkers.push(new mapboxgl.Marker({ element: el }).setLngLat(c.at).addTo(map));
+  }
+}
 
 // Installable app (PWA): the service worker keeps the app and resort data for offline starts.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 
 setInterval(refreshWeather, 10 * 60e3);
 applyLight();
+renderMenu();
 load().then(() => {
   refreshWeather();
   renderLegend();

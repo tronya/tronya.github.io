@@ -11,7 +11,7 @@ const M = 111320; // metres per degree of latitude
 const RAD = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-const PHONE = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4;
+import { PHONE } from './perf.js';
 // Skiers are off for now (they did not look good); set skiers > 0 to bring them back.
 const BUDGET = PHONE
   ? { trees: 700, lit: 50, skiers: 0, huts: 8, stars: 1500, spark: 34, fps: 30, dpr: 1.5, skierMs: 80, mist: 6 }
@@ -962,5 +962,6 @@ export function createWinter(map) {
     setWeather(w) { weather = w; },
     setEnabled(on) { enabled = on; applyEnabled(); },
     get fireworks() { return fireworksOn(); },
+    get introRunning() { return !!intro; },
   };
 }

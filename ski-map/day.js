@@ -2,6 +2,7 @@
 // vertical and top speed. Days stay in this browser (localStorage), one per date.
 // ?sim in the URL replays a made-up day (a lift up, a run down, again and again) so the panel
 // can be checked away from the mountain; a simulated day is never saved.
+import { T, TN, LOCALE } from './i18n.js';
 
 const KEY = 'ski-map:days';
 const KEEP_DAYS = 60;
@@ -75,10 +76,10 @@ function saveDays(days) {
 }
 
 /* ---------- formatting ---------- */
-const km = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
-const hm = (s) => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
-const dayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-const dayName = (k) => { const [y, m, d] = k.split('-').map(Number); return k === dayKey() ? 'Today' : dayFmt.format(new Date(y, m - 1, d)); };
+const km = (m) => (m >= 1000 ? T('{n} km', { n: (m / 1000).toFixed(1) }) : T('{n} m', { n: Math.round(m) }));
+const hm = (s) => { const m = Math.round(s / 60); return m >= 60 ? T('{h} h {m} min', { h: Math.floor(m / 60), m: m % 60 }) : T('{m} min', { m }); };
+const dayFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' });
+const dayName = (k) => { const [y, m, d] = k.split('-').map(Number); return k === dayKey() ? T('Today') : dayFmt.format(new Date(y, m - 1, d)); };
 
 function elevationSVG(points) {
   const pts = points.filter((p) => eleOf(p) != null);
@@ -89,10 +90,10 @@ function elevationSVG(points) {
   const step = Math.max(1, Math.floor(pts.length / 300));
   const xy = [];
   for (let i = 0; i < pts.length; i += step) xy.push(`${(((pts[i].t - t0) / (t1 - t0 || 1)) * W).toFixed(1)},${(H - 3 - ((es[i] - lo) / span) * (H - 8)).toFixed(1)}`);
-  return `<svg class="day-prof" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Elevation through the day">
+  return `<svg class="day-prof" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${T('Elevation through the day')}">
     <polygon points="0,${H} ${xy.join(' ')} ${W},${H}" fill="var(--track)" opacity=".16"/>
     <polyline points="${xy.join(' ')}" fill="none" stroke="var(--track)" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>
-    <div class="day-range"><span>${Math.round(lo)} m</span><span>${Math.round(hi)} m</span></div>`;
+    <div class="day-range"><span>${T('{n} m', { n: Math.round(lo) })}</span><span>${T('{n} m', { n: Math.round(hi) })}</span></div>`;
 }
 
 /* ---------- the feature ---------- */
@@ -141,33 +142,33 @@ export function createDay({ map, el, btn, resort, toast, simRoute, onOpen, befor
     const isToday = viewing === dayKey();
     const acc = lastFix?.acc != null ? ` · GPS ±${Math.round(lastFix.acc)} m` : '';
     const status = isToday
-      ? recording ? `<span class="rec"></span>Recording${SIM ? ' a simulated day' : ''}${acc}` : pts.length ? 'Paused' : 'Press Start when you get to the slope.'
-      : `${dayName(viewing)}${day.resort ? ` · ${day.resort[0].toUpperCase()}${day.resort.slice(1)}` : ''}`;
+      ? recording ? `<span class="rec"></span>${T('Recording')}${SIM ? T(' a simulated day') : ''}${acc}` : pts.length ? T('Paused') : T('Press Start when you get to the slope.')
+      : `${dayName(viewing)}${day.resort ? ` · ${T(day.resort[0].toUpperCase() + day.resort.slice(1))}` : ''}`;
     let others = Object.keys(days).filter((k) => days[k].points.length > 1).sort().reverse();
     if (others.length === 1 && others[0] === viewing) others = []; // no list for just the day on screen
     const parts = {
       status,
       stats: `
-        <div><b>${km(s.downhill)}</b><span>downhill</span></div>
-        <div><b>${Math.round(s.vertical)} m</b><span>vertical</span></div>
-        <div><b>${s.runs}</b><span>${s.runs === 1 ? 'run' : 'runs'}</span></div>
-        <div><b>${s.lifts}</b><span>${s.lifts === 1 ? 'lift' : 'lifts'}</span></div>
-        <div><b>${Math.round(s.topSpeed * 3.6)} km/h</b><span>top speed</span></div>
-        <div><b>${s.start ? hm((s.end - s.start) / 1000) : '0 min'}</b><span>on the slope</span></div>`,
+        <div><b>${km(s.downhill)}</b><span>${T('downhill')}</span></div>
+        <div><b>${T('{n} m', { n: Math.round(s.vertical) })}</b><span>${T('vertical')}</span></div>
+        <div><b>${s.runs}</b><span>${TN(s.runs, 'run')}</span></div>
+        <div><b>${s.lifts}</b><span>${TN(s.lifts, 'lift')}</span></div>
+        <div><b>${Math.round(s.topSpeed * 3.6)} ${T('km/h')}</b><span>${T('top speed')}</span></div>
+        <div><b>${s.start ? hm((s.end - s.start) / 1000) : T('{m} min', { m: 0 })}</b><span>${T('on the slope')}</span></div>`,
       prof: elevationSVG(pts),
       btns: `
-        ${isToday ? `<button class="main" data-day-act="${recording ? 'pause' : 'start'}">${recording ? 'Pause' : pts.length ? 'Resume' : 'Start'}</button>` : `<button data-day-act="today">Back to today</button>`}
-        ${pts.length > 1 ? '<button data-day-act="fit">Show track</button>' : ''}
-        ${pts.length && !recording ? `<button data-day-act="delete">${confirmDelete ? 'Tap again to delete' : 'Delete'}</button>` : ''}`,
-      note: isToday && recording ? 'Keep this page open: the screen stays on while recording, and a locked phone stops the GPS.' : '',
-      list: others.length ? `<div class="day-list-h">Days</div>${others.map((k) => {
+        ${isToday ? `<button class="main" data-day-act="${recording ? 'pause' : 'start'}">${recording ? T('Pause') : pts.length ? T('Resume') : T('Start')}</button>` : `<button data-day-act="today">${T('Back to today')}</button>`}
+        ${pts.length > 1 ? `<button data-day-act="fit">${T('Show track')}</button>` : ''}
+        ${pts.length && !recording ? `<button data-day-act="delete">${confirmDelete ? T('Tap again to delete') : T('Delete')}</button>` : ''}`,
+      note: isToday && recording ? T('Keep this page open: the screen stays on while recording, and a locked phone stops the GPS.') : '',
+      list: others.length ? `<div class="day-list-h">${T('Days')}</div>${others.map((k) => {
         const st = analyze(days[k].points);
-        return `<button data-day="${k}" aria-pressed="${k === viewing}"><span>${dayName(k)}</span><span>${km(st.downhill)} · ${st.runs} ${st.runs === 1 ? 'run' : 'runs'}</span></button>`;
+        return `<button data-day="${k}" aria-pressed="${k === viewing}"><span>${dayName(k)}</span><span>${km(st.downhill)} · ${st.runs} ${TN(st.runs, 'run')}</span></button>`;
       }).join('')}` : '',
     };
     // Only the parts that changed are replaced, so a button under the finger survives a GPS update.
     if (!el.firstElementChild) {
-      el.innerHTML = `<div class="route-head"><span>My day</span><button data-day-act="close" title="Close">✕</button></div>
+      el.innerHTML = `<div class="route-head"><span>${T('My day')}</span><button data-day-act="close" title="${T('Close')}">✕</button></div>
         <p class="day-status" data-slot="status"></p><div class="day-stats" data-slot="stats"></div><div data-slot="prof"></div>
         <div class="day-btns" data-slot="btns"></div><p class="day-note" data-slot="note"></p><div class="day-list" data-slot="list"></div>`;
     }
@@ -204,11 +205,11 @@ export function createDay({ map, el, btn, resort, toast, simRoute, onOpen, befor
     viewing = dayKey();
     breakNext = true;
     if (SIM) return startSim();
-    if (!('geolocation' in navigator)) { toast('This browser has no GPS access.'); return; }
+    if (!('geolocation' in navigator)) { toast(T('This browser has no GPS access.')); return; }
     recording = true;
     watchId = navigator.geolocation.watchPosition(
       (pos) => { const c = pos.coords; addFix(c.longitude, c.latitude, c.altitude, c.accuracy, c.speed, pos.timestamp); },
-      (err) => { toast(err.code === 1 ? 'Location is blocked for this site. Allow it in the browser settings.' : 'Waiting for GPS…'); if (err.code === 1) stop(); },
+      (err) => { toast(err.code === 1 ? T('Location is blocked for this site. Allow it in the browser settings.') : T('Waiting for GPS…')); if (err.code === 1) stop(); },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
     );
     keepAwake();
@@ -233,7 +234,7 @@ export function createDay({ map, el, btn, resort, toast, simRoute, onOpen, befor
   // A made-up day: up the lift (path up to cutAt), down the runs, round and round, 2 s per GPS fix.
   function startSim() {
     const path = simRoute?.();
-    if (!path) { toast('The resort is still loading. Try again in a moment.'); return; }
+    if (!path) { toast(T('The resort is still loading. Try again in a moment.')); return; }
     const cum = [0];
     for (let k = 1; k < path.length; k++) cum.push(cum[k - 1] + dist(path[k - 1], path[k]));
     const total = cum[cum.length - 1], top = cum[path.cutAt];
