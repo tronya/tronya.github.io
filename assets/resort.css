@@ -1,0 +1,20 @@
+/* Resort pages (/bukovel/, /drahobrat/, /goro/): plain text for people and search engines. */
+.resort .hero { padding: 48px 0 24px; }
+.resort .open {
+  display: inline-block; margin-top: 22px; padding: 14px 22px; border-radius: 999px;
+  background: var(--accent); color: #fff; font-weight: 600; text-decoration: none;
+}
+.resort .shot img { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); }
+.resort .facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; list-style: none; padding: 0; margin: 24px 0; }
+.resort .facts li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; color: var(--muted); font-size: 14px; }
+.resort .facts b { display: block; color: var(--fg); font-size: 24px; letter-spacing: -0.02em; }
+.resort h3 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 24px 0 8px; }
+.resort h3 i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--line); }
+.resort .cols { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.resort .cols li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.resort .cols span { color: var(--muted); text-align: right; }
+.resort .links { padding-left: 18px; }
+.resort .muted { color: var(--muted); }
+.resort .small { font-size: 13px; }
+.resort > p:last-child { margin-bottom: 48px; }
+@media (max-width: 520px) { .resort .facts b { font-size: 20px; } }
