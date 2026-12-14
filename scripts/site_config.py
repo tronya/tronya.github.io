@@ -15,7 +15,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Values the pages need in the browser. Add a name here to expose it as config.<NAME>.
-PUBLIC = ["MAPBOX_TOKEN"]
+PUBLIC = ["MAPBOX_TOKEN", "GA_MEASUREMENT_ID"]
 
 
 def load_env(path=os.path.join(ROOT, ".env")):

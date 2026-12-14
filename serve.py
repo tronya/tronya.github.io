@@ -3,6 +3,7 @@
 
 Serves the repo root like `python3 -m http.server`, plus:
   /config.js             built on the fly from .env (see scripts/site_config.py)
+  /sitemap.xml           built on the fly like the deploy does (scripts/sitemap.py)
   /planner/calendar.ics  your calendar, downloaded here because Google blocks a
                          web page from fetching it directly (CORS)
 
@@ -21,6 +22,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
 import site_config  # noqa: E402
+import sitemap  # noqa: E402
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CACHE_SECONDS = 300
@@ -38,6 +40,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/sitemap.xml":
+            body = sitemap.sitemap().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml; charset=utf-8")
             self.end_headers()
             self.wfile.write(body)
             return
