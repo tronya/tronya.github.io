@@ -1,6 +1,6 @@
-# Search engines may index the whole site.
+# Search engines may index the whole site, except the ski map developer dashboard.
 User-agent: *
 Allow: /
-
 Disallow: /ski-map/dashboard/
+
 Sitemap: https://tronya.github.io/sitemap.xml
