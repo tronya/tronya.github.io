@@ -169,7 +169,7 @@ def page(r, others):
     n_runs = sum(1 for k in runs if not k.startswith("#"))
     runs_txt = (f"{n_runs} {plural(n_runs, 'траса', 'траси', 'трас')} з номерами курорту" if n_runs
                 else "траси за складністю")
-    map_url = f"/ski-map/?resort={r['slug']}"
+    map_url = "/ski-map/" if r["slug"] == "bukovel" else f"/ski-map/{r['slug']}/"
     url = f"{SITE}/{r['slug']}/"
     title = f"Карта трас {r['gen']}: траси і витяги на 3D карті"
     desc = (f"Карта трас і витягів {r['gen']} ({r['region']}): {runs_txt}, "
