@@ -52,7 +52,7 @@ jobs:
         run: rm -rf .git .github .env.example serve.py scripts
 
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: .
       - id: deployment
