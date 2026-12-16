@@ -16,6 +16,7 @@ the page passes one as ?src=... and this server downloads it. Nothing is stored 
 import http.server
 import os
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -25,8 +26,61 @@ import site_config  # noqa: E402
 import sitemap  # noqa: E402
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-CACHE_SECONDS = 300
-_cache = {}  # url -> (fetched_at, body)
+CACHE_SECONDS = 300          # how often a calendar is downloaded again
+CACHE_KEEP_SECONDS = 86_400  # a copy older than this is dropped (it only covered failed downloads)
+CACHE_MAX_ENTRIES = 8
+CACHE_MAX_BYTES = 50_000_000
+MAX_CALENDAR_BYTES = 20_000_000
+
+
+class CalendarCache:
+    """Last good copy of each calendar, bounded by count, total size and age (least recently used goes first)."""
+
+    def __init__(self, max_entries=CACHE_MAX_ENTRIES, max_bytes=CACHE_MAX_BYTES, keep_seconds=CACHE_KEEP_SECONDS):
+        self.max_entries, self.max_bytes, self.keep_seconds = max_entries, max_bytes, keep_seconds
+        self._items = {}  # url -> (fetched_at, body); dict order = least recently used first
+        self._bytes = 0
+        self._lock = threading.Lock()
+
+    def get(self, url, now=None):
+        now = time.time() if now is None else now
+        with self._lock:
+            self._drop_old(now)
+            item = self._items.pop(url, None)
+            if item is None:
+                return 0.0, b""
+            self._items[url] = item  # now the most recently used
+            return item
+
+    def put(self, url, body, now=None):
+        now = time.time() if now is None else now
+        with self._lock:
+            old = self._items.pop(url, None)
+            if old:
+                self._bytes -= len(old[1])
+            if len(body) <= self.max_bytes:
+                self._items[url] = (now, body)
+                self._bytes += len(body)
+            self._drop_old(now)
+            while self._items and (len(self._items) > self.max_entries or self._bytes > self.max_bytes):
+                self._remove(next(iter(self._items)))
+
+    def __len__(self):
+        return len(self._items)
+
+    @property
+    def size(self):
+        return self._bytes
+
+    def _drop_old(self, now):
+        for url in [u for u, (at, _) in self._items.items() if now - at > self.keep_seconds]:
+            self._remove(url)
+
+    def _remove(self, url):
+        self._bytes -= len(self._items.pop(url)[1])
+
+
+_cache = CalendarCache()
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -61,13 +115,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not url:
             self.send_error(400, "No calendar address (?src=...)")
             return
-        at, body = _cache.get(url, (0.0, b""))
+        at, body = _cache.get(url)
         try:
             if time.time() - at > CACHE_SECONDS:
                 req = urllib.request.Request(url, headers={"User-Agent": "planner-local"})
                 with urllib.request.urlopen(req, timeout=20) as r:
-                    body = r.read(20_000_000)
-                _cache[url] = (time.time(), body)
+                    body = r.read(MAX_CALENDAR_BYTES)
+                _cache.put(url, body)
         except Exception as e:  # keep serving the last good copy
             if not body:
                 self.send_error(502, f"Could not download the calendar: {e.__class__.__name__}")
