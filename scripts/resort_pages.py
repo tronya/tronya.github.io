@@ -3,10 +3,11 @@
 
 The 3D map at /ski-map/ is drawn by JavaScript, so a search engine finds little text there.
 These pages list the real runs and lifts from the same OpenStreetMap data the map uses
-(ski-map/*.geojson), in Ukrainian, and link to the map with that resort open.
+(*.geojson in the tronya/ski-map repo), in Ukrainian, and link to the map with that resort open.
 Nothing here is made up: counts, numbers and lengths all come from the data.
 
-Run it again after the map data changes, and commit the pages:
+Run it again after the map data changes, and commit the pages (needs a checkout of
+tronya/ski-map next to this repo, or SKI_MAP_DIR=/path/to/ski-map):
 
     python3 scripts/resort_pages.py
 """
@@ -17,11 +18,13 @@ import re
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The map lives in its own repo (tronya/ski-map). Point SKI_MAP_DIR at its checkout; default: next to this repo.
+SKI_MAP = os.environ.get("SKI_MAP_DIR") or os.path.join(os.path.dirname(ROOT), "ski-map")
 SITE = "https://tronya.github.io"
 
 RESORTS = [
     {
-        "slug": "bukovel", "file": "ski-map/pistes.geojson",
+        "slug": "bukovel", "file": "pistes.geojson",
         "name": "Буковель", "name_en": "Bukovel", "gen": "Буковеля",
         "region": "Поляниця, Івано-Франківська область",
         "intro": "Найбільший гірськолижний курорт України, в Карпатах.",
@@ -30,7 +33,7 @@ RESORTS = [
                   ("Офіційний сайт", "https://bukovel.com/en")],
     },
     {
-        "slug": "drahobrat", "file": "ski-map/resorts/drahobrat.geojson",
+        "slug": "drahobrat", "file": "resorts/drahobrat.geojson",
         "name": "Драгобрат", "name_en": "Drahobrat", "gen": "Драгобрату",
         "region": "біля Ясіні, Закарпатська область",
         "intro": "Найвисокогірніший курорт України на схилах Свидовця. Витяги тут належать "
@@ -38,7 +41,7 @@ RESORTS = [
         "links": [("Прогноз снігу", "https://www.snow-forecast.com/resorts/Drahobrat")],
     },
     {
-        "slug": "goro", "file": "ski-map/resorts/goro.geojson",
+        "slug": "goro", "file": "resorts/goro.geojson",
         "name": "GORO", "name_en": "GORO Mountain Resort", "gen": "GORO",
         "region": "Славське, Львівська область",
         "intro": "Курорт GORO Mountain Resort будують на старих схилах «Захара Беркута» біля Славського. "
@@ -78,7 +81,7 @@ def length_m(coords):
     return total
 
 
-# Run numbers exactly as the map gives them (numberRuns in ski-map/app.js): the resort's own
+# Run numbers exactly as the map gives them (numberRuns in app.js of tronya/ski-map): the resort's own
 # number (OSM ref, or a short name like "E") in Latin letters, else "#1", "#2"... in OSM id order.
 LATIN = dict(zip("АВСЕКМНОРТХІ", "ABCEKMHOPTXI"))
 SHORT = re.compile(r"^[0-9A-ZА-ЯІЇЄ*/]{1,9}$")
@@ -128,7 +131,7 @@ def sort_key(s):
 
 
 def collect(path):
-    data = json.load(open(os.path.join(ROOT, path), encoding="utf-8"))
+    data = json.load(open(os.path.join(SKI_MAP, path), encoding="utf-8"))
     runs, lifts, unnamed_lifts, lons, lats = {}, {}, 0, [], []
     for f in data["features"]:
         if f["geometry"]["type"] == "LineString":

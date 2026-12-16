@@ -41,6 +41,7 @@ export const PROJECTS = [
     kind: 'project',
     title: 'Ski Map — Bukovel, Drahobrat, GORO',
     url: '/ski-map/',
+    repo: 'https://github.com/tronya/ski-map',
     year: 2026,
     tags: ['Mapbox GL JS', '3D terrain', 'OpenStreetMap', 'live data'],
     blurb: 'Pistes and lifts of Bukovel, Drahobrat and GORO from OpenStreetMap, with a resort switcher, on dark 3D satellite terrain: runs coloured by difficulty, chairs moving along the lifts, and glass panels with lift queues and skiers on the mountain. Queues and counts are simulated.',

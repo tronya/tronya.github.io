@@ -29,10 +29,8 @@ jobs:
 
       - name: Build config.js from Actions secrets and variables
         env:
-          MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
           GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
         run: |
-          [ -n "$MAPBOX_TOKEN" ] || echo "::warning::MAPBOX_TOKEN secret is not set; /ski-map/ will show no map"
           [ -n "$GA_MEASUREMENT_ID" ] || echo "::warning::GA_MEASUREMENT_ID variable is not set; no Google Analytics"
           python3 scripts/site_config.py > config.js
 

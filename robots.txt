@@ -4,3 +4,5 @@ Allow: /
 Disallow: /ski-map/dashboard/
 
 Sitemap: https://tronya.github.io/sitemap.xml
+# The ski map is its own repo (tronya/ski-map) with its own sitemap.
+Sitemap: https://tronya.github.io/ski-map/sitemap.xml
