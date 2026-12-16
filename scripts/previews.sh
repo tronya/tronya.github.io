@@ -3,7 +3,7 @@
 # Run it with the local server up (python3 serve.py), from the repo root:
 #   sh scripts/previews.sh              # all of them
 #   sh scripts/previews.sh ski-map      # just one
-# Pages in this repo come from localhost; games in their own repos come from the live site.
+# Pages in this repo come from localhost; projects in their own repos (ski map, games) come from the live site.
 set -e
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 LOCAL="${LOCAL:-http://localhost:5180}"
@@ -12,7 +12,7 @@ mkdir -p "$OUT"
 
 url_for() {
   case "$1" in
-    ski-map)    echo "$LOCAL/ski-map/" ;;
+    ski-map)    echo "https://tronya.github.io/ski-map/" ;;
     planner)    echo "$LOCAL/planner/" ;;
     particles)  echo "https://tronya.github.io/particles/" ;;
     mars-rover) echo "https://tronya.github.io/mars-rover/" ;;
