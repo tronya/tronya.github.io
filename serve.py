@@ -82,12 +82,30 @@ class CalendarCache:
 
 _cache = CalendarCache()
 
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
 
+    # Only answer requests addressed to this machine: a web page on another site could otherwise point its own
+    # domain at 127.0.0.1 (DNS rebinding) and read what this server returns.
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").strip().lower()
+        name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+        if name in LOCAL_HOSTS:
+            return True
+        super().send_error(403, "Only localhost")
+        return False
+
+    def do_HEAD(self):
+        if self._host_ok():
+            super().do_HEAD()
+
     def do_GET(self):
+        if not self._host_ok():
+            return
         path = self.path.split("?")[0]
         if path == "/config.js":
             body = site_config.config_js().encode()
