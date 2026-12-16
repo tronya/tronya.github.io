@@ -1,4 +1,6 @@
 // The resorts on the map, shared by the map (app.js) and the dashboard (dashboard/).
+// One map, several resorts, each at its own address: /ski-map/ for the first, /ski-map/<id>/ for the rest
+// (pages written by scripts/ski_map_pages.py). Old ?resort=<id> links still work.
 // One map, several resorts. Data: OpenStreetMap via scripts/osm_pistes.py. `view` is optional:
 // without it the camera frames the resort's runs and looks up its longest lift.
 export const RESORTS = [
@@ -30,3 +32,6 @@ export const RESORTS = [
     about: 'Lifts here belong to several hotels and operators, so there is no single official site or ski pass.',
     links: [['Snow forecast', 'https://www.snow-forecast.com/resorts/Pylypets']] },
 ];
+
+// The address of a resort's map page.
+export const resortPath = (r) => (r === RESORTS[0] ? '/ski-map/' : `/ski-map/${r.id}/`);
