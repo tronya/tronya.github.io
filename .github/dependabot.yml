@@ -1,0 +1,8 @@
+# Keeps the GitHub Actions in .github/workflows up to date (weekly PRs). Security alerts and fixes are
+# turned on separately in Settings -> Code security.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
