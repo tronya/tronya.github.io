@@ -36,6 +36,9 @@ function starRing(c, r) {
 }
 const solid = (coords, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [coords] } });
 const pt = (c, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: c } });
+// A glow is a very short line with round caps: lines are draped on the terrain, so buildings hide them
+// (a circle layer is drawn over 3D buildings and the light shone through them).
+const glowPt = (c, props) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: [c, [c[0] + 1e-5, c[1]]] } });
 const fc = (features = []) => ({ type: 'FeatureCollection', features });
 
 function seeded(str) {
@@ -298,7 +301,7 @@ function modelTreeParts(t, pts, out, bulbs, glows, idx) {
   }
   const s = t.big ? 4 : 2;
   out.push(solid(starRing(c, s), { base: h * 0.98, height: h * 0.98 + s * 0.5, color: '#ffd34d' }));
-  glows.push(pt(c, { color: BULB[idx % BULB.length], ph: idx % 3, r: t.big ? 38 : 16 }));
+  glows.push(glowPt(c, { color: BULB[idx % BULB.length], ph: idx % 3, r: t.big ? 38 : 16 }));
 }
 
 function treeParts(t, out, bulbs, glows, idx) {
@@ -319,7 +322,7 @@ function treeParts(t, out, bulbs, glows, idx) {
   if (bulbs) {
     const s = t.big ? 4 : 2;
     out.push(solid(starRing(c, s), { base: h + 0.3, height: h + 0.3 + s * 0.5, color: '#ffd34d' }));
-    glows.push(pt(c, { color: BULB[idx % BULB.length], ph: idx % 3, r: t.big ? 38 : 16 }));
+    glows.push(glowPt(c, { color: BULB[idx % BULB.length], ph: idx % 3, r: t.big ? 38 : 16 }));
   }
 }
 
@@ -399,7 +402,7 @@ export function createWinter(map) {
   let moonImg = null, moonKey = '';
 
   const mpp = (z) => (40075016.686 * Math.cos(lat * RAD)) / (512 * 2 ** z); // metres per pixel at zoom z
-  const metres = (prop) => ['interpolate', ['exponential', 2], ['zoom'], 8, ['/', ['get', prop], mpp(8)], 20, ['/', ['get', prop], mpp(20)]];
+  const metres = (prop, k = 1) => ['interpolate', ['exponential', 2], ['zoom'], 8, ['/', ['*', k, ['get', prop]], mpp(8)], 20, ['/', ['*', k, ['get', prop]], mpp(20)]];
 
   const puff = (px) => ['*', px, ['+', 0.6, ['*', 1.6, ['get', 'a']]]]; // puffs grow as they age
 
@@ -414,7 +417,7 @@ export function createWinter(map) {
     map.addSource('xm-mist', { type: 'geojson', data: fc() });
     map.addSource('xm-skier3d', { type: 'geojson', data: fc() });
     map.addLayer({ id: 'xm-mist', type: 'circle', source: 'xm-mist', paint: { 'circle-radius': metres('r'), 'circle-color': '#dfe6ee', 'circle-blur': 1, 'circle-opacity': ['get', 'o'], 'circle-pitch-alignment': 'map' } }, 'bk-area');
-    for (let k = 0; k < 3; k++) map.addLayer({ id: `xm-glow-${k}`, type: 'circle', source: 'xm-glow', minzoom: 13, filter: ['==', ['get', 'ph'], k], layout: { visibility: 'none' }, paint: { 'circle-radius': metres('r'), 'circle-color': ['get', 'color'], 'circle-blur': 1, 'circle-opacity': 0.5, 'circle-pitch-alignment': 'map' } }, before);
+    for (let k = 0; k < 3; k++) map.addLayer({ id: `xm-glow-${k}`, type: 'line', source: 'xm-glow', minzoom: 13, filter: ['==', ['get', 'ph'], k], layout: { visibility: 'none', 'line-cap': 'round' }, paint: { 'line-width': metres('r', 2), 'line-blur': metres('r'), 'line-color': ['get', 'color'], 'line-opacity': 0.5 } }, before); // draped line, so buildings hide it (see glowPt)
     map.addLayer({ id: 'xm-puff', type: 'circle', source: 'xm-skiers', minzoom: 12.5, filter: ['==', ['get', 'k'], 'p'], paint: { 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 12.5, puff(1.4), 15, puff(4), 18, puff(18)], 'circle-color': '#f4f7fa', 'circle-blur': 0.9, 'circle-opacity': ['*', 0.75, ['-', 1, ['get', 'a']]], 'circle-pitch-alignment': 'map' } }, before);
     map.addLayer({ id: 'xm-skier', type: 'circle', source: 'xm-skiers', minzoom: 12.5, filter: ['==', ['get', 'k'], 's'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 1.3, 15, 2.6, 18, 6], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#0c0d10', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 0.5, 17, 1.5], 'circle-pitch-alignment': 'map', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.2, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.2, 0] } }, before);
     // Close up, skiers and snowboarders become little 3D figures (a bit larger than life so they read).
@@ -701,7 +704,7 @@ export function createWinter(map) {
     for (let k = 0; k < 3; k++) {
       const o = 0.5 + 0.5 * Math.sin(t * 2.6 + k * 2.094);
       map.setPaintProperty(`xm-bulb-${k}`, 'fill-extrusion-opacity', 0.25 + 0.75 * o);
-      map.setPaintProperty(`xm-glow-${k}`, 'circle-opacity', 0.15 + 0.55 * o);
+      map.setPaintProperty(`xm-glow-${k}`, 'line-opacity', 0.15 + 0.55 * o);
     }
   }
 
