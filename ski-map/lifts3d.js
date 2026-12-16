@@ -97,7 +97,9 @@ export function lampParts(features) {
         const side = offset(c, -u[1] * 14, u[0] * 14);
         out.push(box(side, u, 0.35, 0.35, { base: 0, height: 9, part: 'pole' }));
         out.push(box(side, u, 0.9, 0.6, { base: 8.7, height: 9.2, part: 'head' }));
-        out.push({ type: 'Feature', properties: { part: 'light' }, geometry: { type: 'Point', coordinates: side } }); // pool of light on the snow
+        // Pool of light on the snow: a very short line (round caps make it a disc). Lines are draped on the
+        // terrain, so buildings hide them; a circle layer would shine through buildings.
+        out.push({ type: 'Feature', properties: { part: 'light' }, geometry: { type: 'LineString', coordinates: [side, [side[0] + 1e-5, side[1]]] } });
       }
       next = d - len;
     }
