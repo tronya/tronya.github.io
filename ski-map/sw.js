@@ -9,6 +9,7 @@ const MAPBOX_LIB = ['https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js', '
 const SHELL = [
   './', './index.html', './app.js', './route.js', './lifts3d.js', './winter.js', './day.js', './perf.js', './i18n.js', './runs.js', './resorts.js', './models/spruce.glb', './style.css', './manifest.webmanifest',
   './fonts/inter-latin.woff2', './pistes.geojson', './resorts/drahobrat.geojson', './resorts/goro.geojson', './resorts/plai.geojson', './resorts/pylypets.geojson',
+  './drahobrat/', './goro/', './plai/', './pylypets/', // each resort's own page (scripts/ski_map_pages.py)
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 const DEV = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);

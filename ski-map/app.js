@@ -12,7 +12,7 @@ import { createDay } from './day.js';
 import { PHONE, DEBUG, createFpsMeter, watchSlow, createDebugOverlay } from './perf.js';
 import { T, TN, LANG, LOCALE, setLang, translateDom } from './i18n.js';
 import { numberRuns } from './runs.js';
-import { RESORTS } from './resorts.js';
+import { RESORTS, resortPath } from './resorts.js';
 
 translateDom();
 
@@ -21,8 +21,18 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // One map, several resorts: see resorts.js.
+// The resort comes from the address (/ski-map/plai/); an old ?resort=plai link moves to that address.
 const pickResort = (id) => RESORTS.find((r) => r.id === id) || RESORTS[0];
-let resort = pickResort(new URLSearchParams(location.search).get('resort'));
+const pathId = location.pathname.match(/\/ski-map\/([\w-]+)\/?$/)?.[1];
+const oldId = new URLSearchParams(location.search).get('resort');
+let resort = pickResort(pathId || oldId);
+function setResortUrl() {
+  const url = new URL(location.href);
+  url.pathname = resortPath(resort);
+  url.searchParams.delete('resort');
+  if (url.href !== location.href) history.replaceState(null, '', url);
+}
+if (oldId) setResortUrl();
 let VIEW = resort.view || RESORTS[0].view;
 
 /* ---------- geometry ---------- */
@@ -940,9 +950,7 @@ async function switchResort(id) {
   resort = pickResort(id);
   VIEW = resort.view || VIEW;
   renderResorts();
-  const url = new URL(location.href);
-  if (resort.id === RESORTS[0].id) url.searchParams.delete('resort'); else url.searchParams.set('resort', resort.id);
-  history.replaceState(null, '', url);
+  setResortUrl();
   const mine = (loading = load(resort));
   try { await mine; } catch (err) { if (loading === mine) showLoadError(err); return; }
   if (loading !== mine) return; // a newer switch won
